@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Rooftop Fall — Kathmandu Valley 3D Runner</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231c100a'/%3E%3Cpath d='M10 42 L32 16 L54 42 Z' fill='%23d94c35'/%3E%3Cpath d='M18 32 L32 12 L46 32 Z' fill='%23f2b84b'/%3E%3Ccircle cx='32' cy='46' r='6' fill='%23ffd58a'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+      <div id="danger-vignette" class="danger-vignette" aria-hidden="true"></div>
+      <div id="flash-overlay" class="flash-overlay" aria-hidden="true"></div>
+
+      <!-- In-Game HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="pill mode-pill">
+              <span id="hud-mode-dot" class="mode-dot"></span>
+              <span id="hud-mode-name">Kathmandu Valley</span>
+            </div>
+            <div class="score-block">
+              <div class="score-value"><span id="hud-distance">0</span><span class="unit">m</span></div>
+              <div class="score-sub">
+                <span>Best <strong id="hud-best">0m</strong></span>
+                <span id="hud-mult" class="mult-badge">1x</span>
+              </div>
+            </div>
+            <div id="hud-pursuer" class="pill pursuer-pill">
+              <span class="pursuer-dot"></span>
+              <span id="hud-pursuer-text">Lakhe: 5.0m behind</span>
+            </div>
+            <div id="hud-powerups" class="powerup-bar"></div>
+          </div>
+
+          <div class="hud-center">
+            <div id="hud-warning" class="warning-banner hidden">
+              <span class="warning-pulse"></span>
+              <span id="hud-warning-text">ROOFTOP FALLING!</span>
+            </div>
+            <div id="hud-popup" class="popup-toast hidden"></div>
+            <div id="boost-hud" class="boost-hud"></div>
+          </div>
+
+          <div class="hud-right">
+            <div class="pill coin-pill">
+              <span class="coin-icon" aria-hidden="true"></span>
+              <span id="hud-coins">0</span>
+            </div>
+            <button id="btn-hud-sound" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+            <button id="btn-pause" class="icon-btn" title="Pause (Esc / P)" aria-label="Pause">⏸</button>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <div id="bark-box" class="bark-box hidden">
+            <div class="bark-avatar" id="bark-avatar">L</div>
+            <div class="bark-body">
+              <div class="bark-name" id="bark-name">LAKHE</div>
+              <div class="bark-text" id="bark-text"></div>
+            </div>
+          </div>
+
+          <div id="landmark-card" class="landmark-card hidden">
+            <div class="landmark-kicker">CULTURAL LANDMARK</div>
+            <div class="landmark-name" id="landmark-name"></div>
+            <div class="landmark-meta" id="landmark-meta"></div>
+            <div class="landmark-text" id="landmark-text"></div>
+          </div>
+        </div>
+
+        <div class="controls-hint" id="controls-hint">
+          <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Lane</span>
+          <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</span>
+          <span><kbd>S</kbd> / <kbd>↓</kbd> Slide</span>
+        </div>
+      </div>
+
+      <!-- Main Menu / Mode Selection -->
+      <div id="menu-screen" class="overlay menu-screen">
+        <div class="menu-topbar">
+          <div class="brand-badge">NEPAL 3D ENDLESS RUNNER</div>
+          <div class="menu-stats">
+            <div class="pill coin-pill"><span class="coin-icon"></span><span id="menu-total-coins">0</span></div>
+            <button id="btn-codex" class="btn btn-ghost">Cultural Codex (<span id="menu-codex-count">0/18</span>)</button>
+            <button id="btn-menu-music" class="icon-btn" title="Toggle Music">🎵</button>
+            <button id="btn-menu-sfx" class="icon-btn" title="Toggle SFX">🔊</button>
+          </div>
+        </div>
+
+        <div class="menu-hero">
+          <h1 class="game-title">ROOFTOP FALL</h1>
+          <p class="game-subtitle">
+            Dodge falling rooftops, avalanches &amp; giant pumpkins across Nepal’s sacred trails — with Lakhe, the Yeti, and the One-Horned Rhino running beside you.
+          </p>
+        </div>
+
+        <div id="mode-cards" class="mode-grid"></div>
+
+        <div class="menu-actions">
+          <button id="btn-start-story" class="btn btn-primary btn-lg">
+            <span>Begin Chapter Story</span>
+            <span class="btn-arrow">→</span>
+          </button>
+          <button id="btn-quick-run" class="btn btn-secondary btn-lg">Quick Run</button>
+        </div>
+      </div>
+
+      <!-- Story Intro Overlay -->
+      <div id="story-screen" class="overlay story-screen hidden">
+        <div class="story-card">
+          <div class="story-header">
+            <span id="story-chapter" class="story-chapter">Chapter I</span>
+            <button id="btn-story-skip" class="btn btn-ghost btn-sm">Skip Story →</button>
+          </div>
+          <div id="story-kicker" class="story-kicker">Festival morning</div>
+          <h2 id="story-title" class="story-title">The City That Breathes</h2>
+          <p id="story-text" class="story-text"></p>
+          <div class="story-guardian-tag" id="story-guardian-tag"></div>
+          <div class="story-footer">
+            <div id="story-dots" class="story-dots"></div>
+            <div class="story-btns">
+              <button id="btn-story-prev" class="btn btn-ghost">Back</button>
+              <button id="btn-story-next" class="btn btn-primary">Next →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pause-screen" class="overlay center-modal hidden">
+        <div class="modal-card">
+          <div class="modal-kicker">PAUSED</div>
+          <h2 class="modal-title">Catch Your Breath</h2>
+          <p class="modal-sub" id="pause-subtitle">The street waits ahead.</p>
+          <div class="modal-actions vertical">
+            <button id="btn-resume" class="btn btn-primary btn-lg">Resume Run</button>
+            <button id="btn-restart-pause" class="btn btn-secondary">Restart Chapter</button>
+            <button id="btn-quit-pause" class="btn btn-ghost">Back to Chapters</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameover-screen" class="overlay center-modal hidden">
+        <div class="modal-card gameover-card">
+          <div id="go-badge" class="modal-kicker">RUN ENDED</div>
+          <h2 id="go-title" class="modal-title">The Roofs Remember</h2>
+          <p id="go-quote" class="modal-quote"></p>
+
+          <div class="go-stats">
+            <div class="stat-box">
+              <div class="stat-label">Distance</div>
+              <div class="stat-num" id="go-distance">0m</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Best</div>
+              <div class="stat-num" id="go-best">0m</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Coins</div>
+              <div class="stat-num" id="go-coins">+0</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Close Calls</div>
+              <div class="stat-num" id="go-close">0</div>
+            </div>
+          </div>
+
+          <p id="go-tip" class="go-tip"></p>
+
+          <div class="go-revive-head">
+            <span>CHOOSE YOUR REVIVAL</span>
+            <span id="go-coin-balance" class="go-coin-balance"></span>
+          </div>
+          <div class="revive-options">
+            <button id="btn-revive-om" class="revive-btn revive-om">
+              <span class="revive-glyph">ॐ</span>
+              <span class="revive-copy">
+                <strong>786 Om Blessing</strong>
+                <small id="btn-revive-om-cost">786 coins · revive once</small>
+              </span>
+            </button>
+            <button id="btn-revive-gk" class="revive-btn revive-gk">
+              <span class="revive-glyph">🇳🇵</span>
+              <span class="revive-copy">
+                <strong>Nepal GK Challenge</strong>
+                <small>Answer 3 tough questions to revive</small>
+              </span>
+            </button>
+          </div>
+          <p id="go-revive-note" class="go-revive-note"></p>
+
+          <div class="modal-actions vertical">
+            <button id="btn-play-again" class="btn btn-primary btn-lg">Run Again</button>
+            <button id="btn-go-menu" class="btn btn-ghost">Change Chapter</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nepal GK Revival Challenge -->
+      <div id="gk-screen" class="overlay center-modal hidden">
+        <div class="modal-card gk-card">
+          <div class="gk-header">
+            <div>
+              <div class="modal-kicker">REVIVAL CHALLENGE · NEPAL GK</div>
+              <h2 class="modal-title">Three Questions of the Valley</h2>
+            </div>
+            <button id="btn-gk-close" class="icon-btn">✕</button>
+          </div>
+          <div id="gk-progress" class="gk-progress"></div>
+          <p id="gk-question" class="gk-question"></p>
+          <div id="gk-options" class="gk-options"></div>
+          <p id="gk-feedback" class="gk-feedback"></p>
+          <div class="gk-footer">
+            <span id="gk-score" class="gk-score"></span>
+            <span class="gk-rule">All three must be correct to revive.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cultural Codex Modal -->
+      <div id="codex-screen" class="overlay center-modal hidden">
+        <div class="modal-card codex-card">
+          <div class="codex-header">
+            <div>
+              <div class="modal-kicker">HERITAGE JOURNAL</div>
+              <h2 class="modal-title">Monuments &amp; Wonders of Nepal</h2>
+            </div>
+            <button id="btn-codex-close" class="icon-btn">✕</button>
+          </div>
+          <div id="codex-content" class="codex-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

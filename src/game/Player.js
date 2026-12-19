@@ -484,6 +484,7 @@ export class Player {
 
   switchLane(direction) {
     if (this.dead) return false;
+    // Lane changes work on the ground, mid-jump, and while sliding.
     const next = clamp(this.targetLane + direction, -1, 1);
     if (next === this.targetLane) return false;
     this.targetLane = next;
@@ -522,8 +523,10 @@ export class Player {
       this.startSlide();
       return true;
     }
-    // Buffer a slightly-early slide so it triggers on touchdown.
-    this.slideBuffer = 0.16;
+    // Mid-air: dive down immediately and slide the moment we touch the ground.
+    this.vy = Math.min(this.vy, -16);
+    this.jumpBuffer = 0;
+    this.slideBuffer = 0.5;
     return true;
   }
 

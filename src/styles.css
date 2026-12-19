@@ -1024,6 +1024,15 @@ body,
   line-height: 1.5;
 }
 
+.gk-subject {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 2px 0 6px;
+}
+
 .gk-options {
   display: grid;
   gap: 8px;

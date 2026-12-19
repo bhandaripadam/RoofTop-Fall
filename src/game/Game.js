@@ -333,6 +333,12 @@ export class Game {
         ? this.mode.catchTip
         : kind === 'fall'
         ? this.mode.deathTip
+        : kind === 'train'
+        ? 'The train fills its whole lane. Move to another lane early!'
+        : kind === 'tempo'
+        ? 'A tempo drives straight at you. Pick a clear lane early!'
+        : kind === 'bike'
+        ? 'A superbike is rushing at you. Jump over it or switch lanes!'
         : kind === 'jump'
         ? 'Press W / Up / Space to jump over street barriers, or switch lanes.'
         : kind === 'slide'

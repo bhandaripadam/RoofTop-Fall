@@ -3,6 +3,8 @@ import { loadSave, MODE_LIST, MODES, persistSave } from './game/modes.js';
 import { SoundEngine } from './game/audio.js';
 import { Game } from './game/Game.js';
 import { GK_QUESTIONS } from './game/gk.js';
+import { CSIT_SUBJECTS } from './game/csit.js';
+import { CSIT12_SUBJECTS } from './game/csit12.js';
 import { formatNumber } from './game/utils.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,10 +33,7 @@ const els = {
   barkAvatar: $('bark-avatar'),
   barkName: $('bark-name'),
   barkText: $('bark-text'),
-  landmarkCard: $('landmark-card'),
-  landmarkName: $('landmark-name'),
-  landmarkMeta: $('landmark-meta'),
-  landmarkText: $('landmark-text'),
+  controlsHint: $('controls-hint'),
 
   menuScreen: $('menu-screen'),
   menuTotalCoins: $('menu-total-coins'),
@@ -79,6 +78,7 @@ const els = {
   goReviveNote: $('go-revive-note'),
   gkScreen: $('gk-screen'),
   gkProgress: $('gk-progress'),
+  gkSubject: $('gk-subject'),
   gkQuestion: $('gk-question'),
   gkOptions: $('gk-options'),
   gkFeedback: $('gk-feedback'),
@@ -102,7 +102,7 @@ let timers = {
   warning: null,
   popup: null,
   bark: null,
-  landmark: null,
+  hint: null,
 };
 
 function clearTimer(key) {
@@ -151,19 +151,13 @@ function showBark({ name, text }) {
 }
 
 function showLandmark(fact) {
-  clearTimer('landmark');
+  // Discoveries are recorded silently in the Cultural Codex;
+  // the running HUD stays clean.
   if (!save.seenFacts[fact.id]) {
     save.seenFacts[fact.id] = true;
     persistSave(save);
     updateMenuStats();
   }
-  els.landmarkName.textContent = fact.name;
-  els.landmarkMeta.textContent = fact.meta;
-  els.landmarkText.textContent = fact.text;
-  els.landmarkCard.classList.remove('hidden');
-  timers.landmark = setTimeout(() => {
-    els.landmarkCard.classList.add('hidden');
-  }, 5200);
 }
 
 function renderAudioButtons() {
@@ -263,7 +257,10 @@ function beginRun() {
   els.hudWarning.classList.add('hidden');
   els.hudPopup.classList.add('hidden');
   els.barkBox.classList.add('hidden');
-  els.landmarkCard.classList.add('hidden');
+  // The control hints fade away after a few seconds so the running view stays clean.
+  clearTimer('hint');
+  els.controlsHint.classList.remove('hidden');
+  timers.hint = setTimeout(() => els.controlsHint.classList.add('hidden'), 7000);
   const mode = MODES[selectedModeId];
   els.hudBest.textContent = `${formatNumber(save.best[mode.id] || 0)}m`;
   setScreen('playing');
@@ -402,14 +399,21 @@ function shuffle(list) {
   return list;
 }
 
+function pickSubjectQuestion(subjects) {
+  const subject = subjects[Math.floor(Math.random() * subjects.length)];
+  const picked = subject.questions[Math.floor(Math.random() * subject.questions.length)];
+  return { ...picked, subject: subject.name };
+}
+
 function startGkChallenge() {
   if (gkLocked) return;
-  const pool = GK_QUESTIONS.slice();
-  const questions = [];
-  while (questions.length < 3 && pool.length) {
-    const picked = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
-    questions.push({ ...picked, options: shuffle(picked.options.slice()) });
-  }
+  // One question from each bank: Nepal GK, 1st–2nd sem CSIT, 3rd sem CSIT.
+  const picks = [
+    { ...GK_QUESTIONS[Math.floor(Math.random() * GK_QUESTIONS.length)], subject: 'Nepal GK' },
+    pickSubjectQuestion(CSIT12_SUBJECTS),
+    pickSubjectQuestion(CSIT_SUBJECTS),
+  ];
+  const questions = picks.map((p) => ({ ...p, options: shuffle(p.options.slice()) }));
   gkState = { questions, index: 0, correct: 0, answered: false };
   els.gkScreen.classList.remove('hidden');
   renderGkQuestion();
@@ -426,6 +430,7 @@ function renderGkQuestion() {
     )
     .join('');
   els.gkQuestion.textContent = q.q;
+  els.gkSubject.textContent = q.subject || '';
   els.gkFeedback.textContent = '';
   els.gkFeedback.className = 'gk-feedback';
   els.gkScore.textContent = `${st.correct} / ${st.questions.length} correct`;

@@ -30,11 +30,20 @@ export class WorldEntities {
     scene.add(this.group);
 
     this.obstacles = [];
+    this.tempos = [];
+    this.trains = [];
+    this.bikes = [];
+    this.crowds = [];
+    this.droppings = [];
+    this.people = [];
     this.falling = [];
     this.shatteredPieces = [];
     this.coins = [];
     this.powerups = [];
     this.nextSpawnS = 30;
+    this.nextPersonS = 26;
+    this.nextCrowdS = 70;
+    this.nextDropS = 55;
     this.spawnCounter = 0;
 
     // Shared geometries
@@ -50,6 +59,17 @@ export class WorldEntities {
     this.tileGeo.rotateX(Math.PI / 2);
     this.iceShardGeo = new THREE.DodecahedronGeometry(0.24, 0);
     this.pumpkinChunkGeo = new THREE.SphereGeometry(0.26, 7, 5, 0, Math.PI * 0.9, 0, Math.PI * 0.8);
+    // Tempo wheels: cylinder axis turned to X so the wheel spins around X.
+    this.wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.2, 12);
+    this.wheelGeo.rotateZ(Math.PI / 2);
+    this.wheelGeo.userData.shared = true;
+    this.shadowGeo.userData.shared = true;
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    });
   }
 
   placeOnTrack(obj, s, laneOffset, y = 0) {
@@ -290,6 +310,507 @@ export class WorldEntities {
     return g;
   }
 
+  buildTempoMesh() {
+    // Classic Nepali three-wheeler tempo. Front faces +z (the driving direction).
+    const palette =
+      {
+        kathmandu: { body: 0xc93a28, trim: 0xf2b84b, roof: 0x2a1512 },
+        snow: { body: 0xeef3f6, trim: 0x9ed8ef, roof: 0x33424c },
+        jungle: { body: 0x3f7a35, trim: 0xe58a2f, roof: 0x1d2a18 },
+      }[this.mode.id] || { body: 0xc93a28, trim: 0xf2b84b, roof: 0x2a1512 };
+
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: palette.body,
+      roughness: 0.5,
+      metalness: 0.18,
+      emissive: palette.body,
+      emissiveIntensity: 0.06,
+      userData: { disposable: true },
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: palette.trim,
+      roughness: 0.38,
+      metalness: 0.45,
+      userData: { disposable: true },
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: palette.roof,
+      roughness: 0.72,
+      userData: { disposable: true },
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2b30,
+      roughness: 0.14,
+      metalness: 0.6,
+      transparent: true,
+      opacity: 0.85,
+      userData: { disposable: true },
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xffe9a8,
+      emissive: 0xffc94d,
+      emissiveIntensity: 1.2,
+      userData: { disposable: true },
+    });
+    const tailMat = new THREE.MeshStandardMaterial({
+      color: 0xff4a3a,
+      emissive: 0xff2a1a,
+      emissiveIntensity: 1.1,
+      userData: { disposable: true },
+    });
+    const garlandMat = new THREE.MeshStandardMaterial({
+      color: 0xe88c20,
+      emissive: 0x5a2400,
+      emissiveIntensity: 0.25,
+      roughness: 0.8,
+      userData: { disposable: true },
+    });
+
+    // Lower body, passenger cabin and roof
+    box(g, 1.55, 0.62, 2.5, 0, 0.78, 0, bodyMat);
+    box(g, 1.45, 0.72, 1.55, 0, 1.35, -0.35, bodyMat);
+    box(g, 1.6, 0.1, 2.2, 0, 1.78, -0.25, roofMat);
+
+    // Windows
+    box(g, 1.15, 0.5, 0.06, 0, 1.38, 0.48, glassMat, -0.18);
+    for (const side of [-1, 1]) {
+      box(g, 0.05, 0.42, 1.15, side * 0.74, 1.4, -0.38, glassMat);
+    }
+    box(g, 1.0, 0.4, 0.05, 0, 1.42, -1.12, glassMat);
+
+    // Nose, bumper and lights
+    box(g, 1.35, 0.5, 0.6, 0, 0.62, 1.28, bodyMat);
+    box(g, 1.5, 0.14, 0.18, 0, 0.38, 1.5, trimMat);
+    for (const side of [-1, 1]) {
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), headMat);
+      head.position.set(side * 0.5, 0.6, 1.47);
+      g.add(head);
+      box(g, 0.22, 0.1, 0.05, side * 0.55, 0.72, -1.26, tailMat);
+    }
+
+    // One front wheel, two rear wheels
+    const wheels = [];
+    const addWheel = (x, z) => {
+      const w = new THREE.Mesh(this.wheelGeo, this.mats.woodDark);
+      w.position.set(x, 0.34, z);
+      g.add(w);
+      wheels.push(w);
+    };
+    addWheel(0, 1.05);
+    addWheel(-0.72, -0.9);
+    addWheel(0.72, -0.9);
+
+    // Roof board and a marigold garland over the windshield
+    box(g, 0.5, 0.26, 0.12, 0, 1.96, 0.55, trimMat);
+    for (let i = -2; i <= 2; i += 1) {
+      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), garlandMat);
+      flower.position.set(i * 0.24, 1.56, 0.5);
+      g.add(flower);
+    }
+
+    // Soft contact shadow so the tempo sits on the road.
+    const sh = new THREE.Mesh(this.shadowGeo, this.contactShadowMat);
+    sh.scale.set(0.95, 1, 1.45);
+    sh.position.y = 0.02;
+    g.add(sh);
+
+    g.userData.wheels = wheels;
+    return g;
+  }
+
+  buildTrainMesh() {
+    // Oncoming steam locomotive. Front faces +z; the group is flipped when it drives.
+    const accent =
+      this.mode.id === 'snow' ? 0x9ed8ef : this.mode.id === 'jungle' ? 0x8fbf4d : 0xf2b84b;
+    const g = new THREE.Group();
+
+    const metal = new THREE.MeshStandardMaterial({
+      color: 0x4a5560,
+      metalness: 0.6,
+      roughness: 0.38,
+      userData: { disposable: true },
+    });
+    const dark = new THREE.MeshStandardMaterial({
+      color: 0x22282e,
+      metalness: 0.45,
+      roughness: 0.55,
+      userData: { disposable: true },
+    });
+    const trim = new THREE.MeshStandardMaterial({
+      color: accent,
+      metalness: 0.55,
+      roughness: 0.32,
+      emissive: accent,
+      emissiveIntensity: 0.16,
+      userData: { disposable: true },
+    });
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x16232b,
+      metalness: 0.6,
+      roughness: 0.15,
+      transparent: true,
+      opacity: 0.9,
+      userData: { disposable: true },
+    });
+    const head = new THREE.MeshStandardMaterial({
+      color: 0xfff2c0,
+      emissive: 0xffd257,
+      emissiveIntensity: 1.8,
+      userData: { disposable: true },
+    });
+
+    // Chassis and cabin
+    box(g, 1.9, 0.35, 6.0, 0, 0.55, 0, dark);
+    box(g, 1.75, 1.5, 1.7, 0, 1.55, -1.75, metal);
+    box(g, 1.95, 0.14, 2.1, 0, 2.36, -1.75, dark);
+    box(g, 1.15, 0.55, 0.08, 0, 1.75, -0.88, glass);
+    for (const side of [-1, 1]) {
+      box(g, 0.05, 0.45, 0.9, side * 0.89, 1.7, -1.85, glass);
+    }
+
+    // Boiler with smokebox, rings and chimney
+    const boiler = cyl(g, 0.62, 0.62, 3.8, 0, 1.35, 0.9, metal, 14, Math.PI / 2);
+    boiler.scale.y = 1.0;
+    cyl(g, 0.68, 0.68, 0.28, 0, 1.35, 2.85, dark, 14, Math.PI / 2);
+    for (const z of [-0.2, 0.9, 1.95]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.645, 0.028, 6, 20), trim);
+      ring.position.set(0, 1.35, z);
+      g.add(ring);
+    }
+    cyl(g, 0.16, 0.22, 0.7, 0, 2.15, 1.9, dark, 10);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), trim);
+    dome.position.set(0, 1.95, 0.35);
+    dome.scale.set(1, 0.8, 1);
+    g.add(dome);
+
+    // Headlamp on the smokebox door
+    box(g, 0.42, 0.34, 0.24, 0, 1.7, 3.02, dark);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), head);
+    lamp.position.set(0, 1.7, 3.15);
+    g.add(lamp);
+
+    // Cowcatcher and buffers
+    box(g, 1.85, 0.42, 0.55, 0, 0.45, 3.0, trim, 0.5);
+    for (const side of [-1, 1]) {
+      cyl(g, 0.11, 0.11, 0.3, side * 0.6, 0.6, 3.15, dark, 8, Math.PI / 2);
+    }
+
+    // Driving wheels
+    const wheels = [];
+    for (const z of [-2.1, -1.1, 0.1, 1.5, 2.4]) {
+      for (const side of [-1, 1]) {
+        const w = new THREE.Mesh(this.wheelGeo, dark);
+        w.position.set(side * 0.84, 0.32, z);
+        w.scale.setScalar(z === 2.4 ? 0.7 : 0.95);
+        g.add(w);
+        wheels.push(w);
+      }
+    }
+
+    // Two long passenger coaches trailing the locomotive
+    for (const cz of [-5.8, -10.8]) {
+      box(g, 1.85, 0.3, 4.6, 0, 0.6, cz, dark);
+      box(g, 1.75, 1.55, 4.4, 0, 1.5, cz, metal);
+      box(g, 1.95, 0.16, 4.6, 0, 2.33, cz, dark);
+      box(g, 1.78, 0.12, 4.42, 0, 1.0, cz, trim);
+      for (const side of [-1, 1]) {
+        for (let w = -1; w <= 1; w += 1) {
+          box(g, 0.05, 0.5, 0.8, side * 0.89, 1.68, cz + w * 1.25, glass);
+        }
+      }
+      for (const zz of [cz - 1.4, cz + 1.4]) {
+        for (const side of [-1, 1]) {
+          const w = new THREE.Mesh(this.wheelGeo, dark);
+          w.position.set(side * 0.82, 0.3, zz);
+          w.scale.setScalar(0.85);
+          g.add(w);
+          wheels.push(w);
+        }
+      }
+    }
+    box(g, 0.18, 0.18, 1.2, 0, 0.7, -3.6, dark);
+    box(g, 0.18, 0.18, 1.0, 0, 0.7, -8.4, dark);
+
+    // Contact shadow
+    const sh = new THREE.Mesh(this.shadowGeo, this.contactShadowMat);
+    sh.scale.set(1.0, 1, 5.4);
+    sh.position.set(0, 0.02, -4.2);
+    g.add(sh);
+
+    g.userData.wheels = wheels;
+    return g;
+  }
+
+  buildPersonMesh() {
+    const g = new THREE.Group();
+    const skinTones = [0xb37452, 0x8d5a3b, 0xd9a06f, 0x6b4226, 0xe0b48d];
+    const clothTones = [0xc0392b, 0x2471a3, 0x1e8449, 0xaf601a, 0x7d3c98, 0xc9a227, 0xd35400, 0x566573];
+    const pantTones = [0x2c3e50, 0x4a3728, 0x1b2631, 0x51312a];
+
+    const skin = new THREE.MeshStandardMaterial({
+      color: pick(Math.random, skinTones),
+      roughness: 0.62,
+      userData: { disposable: true },
+    });
+    const cloth = new THREE.MeshStandardMaterial({
+      color: pick(Math.random, clothTones),
+      roughness: 0.85,
+      userData: { disposable: true },
+    });
+    const pants = new THREE.MeshStandardMaterial({
+      color: pick(Math.random, pantTones),
+      roughness: 0.9,
+      userData: { disposable: true },
+    });
+    const hair = new THREE.MeshStandardMaterial({
+      color: 0x1b120f,
+      roughness: 0.6,
+      userData: { disposable: true },
+    });
+
+    // Torso + head + hair
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.3, 6, 10), cloth);
+    torso.position.y = 0.82;
+    g.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), skin);
+    head.position.y = 1.2;
+    g.add(head);
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.118, 12, 8, 0, Math.PI * 2, 0, 1.5),
+      hair
+    );
+    cap.position.y = 1.22;
+    g.add(cap);
+
+    // Swinging legs and arms
+    const legs = [];
+    const arms = [];
+    for (const side of [-1, 1]) {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.07, 0.5, 0);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.4, 4, 8), pants);
+      leg.position.y = -0.25;
+      hip.add(leg);
+      g.add(hip);
+      legs.push(hip);
+
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.17, 0.95, 0);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.3, 4, 8), cloth);
+      arm.position.y = -0.17;
+      shoulder.add(arm);
+      g.add(shoulder);
+      arms.push(shoulder);
+    }
+
+    g.scale.setScalar(randRange(Math.random, 1.0, 1.15));
+
+    const sh = new THREE.Mesh(this.shadowGeo, this.contactShadowMat);
+    sh.scale.setScalar(0.32);
+    sh.position.y = 0.01;
+    g.add(sh);
+
+    g.userData.legs = legs;
+    g.userData.arms = arms;
+    g.userData.head = head;
+    return g;
+  }
+
+  buildBikeMesh() {
+    // Speedy superbike with a rider. Front faces +z.
+    const accent =
+      this.mode.id === 'snow' ? 0x9ed8ef : this.mode.id === 'jungle' ? 0x8fbf4d : 0xf2b84b;
+    const g = new THREE.Group();
+    const mk = (color, opts = {}) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...opts, userData: { disposable: true } });
+    const paint = mk(0xd8342a, { metalness: 0.5, roughness: 0.26 });
+    const dark = mk(0x171a1d, { metalness: 0.5, roughness: 0.45 });
+    const trim = mk(accent, { metalness: 0.6, roughness: 0.3, emissive: accent, emissiveIntensity: 0.2 });
+    const head = mk(0xfff2c0, { emissive: 0xffd257, emissiveIntensity: 1.7 });
+    const jacket = mk(0x232833, { roughness: 0.75 });
+
+    const wheels = [];
+    for (const z of [0.85, -0.78]) {
+      const w = new THREE.Mesh(this.wheelGeo, dark);
+      w.position.set(0, 0.3, z);
+      w.scale.setScalar(0.8);
+      g.add(w);
+      wheels.push(w);
+    }
+
+    // Frame, tank, seat and fairing
+    box(g, 0.22, 0.3, 1.5, 0, 0.62, 0, paint);
+    box(g, 0.34, 0.28, 0.7, 0, 0.82, 0.15, paint);
+    box(g, 0.3, 0.14, 0.5, 0, 0.84, -0.5, dark);
+    box(g, 0.34, 0.42, 0.35, 0, 0.72, 0.85, paint, -0.25);
+    box(g, 0.32, 0.26, 0.05, 0, 0.98, 0.72, dark, -0.35);
+    box(g, 0.62, 0.05, 0.05, 0, 0.95, 0.72, dark);
+    cyl(g, 0.05, 0.06, 0.7, 0.17, 0.45, -0.5, trim, 6, Math.PI / 2);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), head);
+    lamp.position.set(0, 0.76, 1.03);
+    g.add(lamp);
+
+    // Rider
+    const rider = new THREE.Group();
+    rider.position.set(0, 0.95, -0.25);
+    g.add(rider);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.3, 6, 10), jacket);
+    torso.position.y = 0.22;
+    torso.rotation.x = 0.35;
+    rider.add(torso);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), paint);
+    helmet.position.set(0, 0.55, 0.06);
+    rider.add(helmet);
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.3, 4, 8), jacket);
+      arm.position.set(side * 0.16, 0.3, 0.22);
+      arm.rotation.x = 0.9;
+      rider.add(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.26, 4, 8), dark);
+      leg.position.set(side * 0.12, -0.02, 0);
+      leg.rotation.x = -0.5;
+      rider.add(leg);
+    }
+
+    const sh = new THREE.Mesh(this.shadowGeo, this.contactShadowMat);
+    sh.scale.set(0.5, 1, 1.0);
+    sh.position.y = 0.02;
+    g.add(sh);
+    g.scale.setScalar(1.15);
+
+    g.userData.wheels = wheels;
+    return g;
+  }
+
+  buildCreatureMesh(kind) {
+    // Pigeon / sparrow flying overhead, or a monkey in the canopy.
+    const g = new THREE.Group();
+    const mk = (color, opts = {}) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...opts, userData: { disposable: true } });
+    const wings = [];
+
+    if (kind === 'monkey') {
+      const fur = mk(0x6b4a2b);
+      const face = mk(0xc99a6b);
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), fur);
+      body.scale.set(1, 1.15, 0.9);
+      g.add(body);
+      const headM = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), fur);
+      headM.position.y = 0.42;
+      g.add(headM);
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), face);
+      muzzle.position.set(0, 0.38, 0.16);
+      muzzle.scale.set(1, 0.8, 0.7);
+      g.add(muzzle);
+      for (const side of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), face);
+        ear.position.set(side * 0.2, 0.46, 0);
+        g.add(ear);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.4, 4, 8), fur);
+        arm.position.set(side * 0.28, 0.05, 0);
+        arm.rotation.z = side * 0.5;
+        g.add(arm);
+      }
+      const tail = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 5, 12, Math.PI), fur);
+      tail.position.set(0, -0.18, -0.2);
+      tail.rotation.x = Math.PI / 2;
+      g.add(tail);
+    } else {
+      const sparrow = kind === 'sparrow';
+      const bodyCol = sparrow ? 0x8a6a45 : 0x8f99a3;
+      const bellyCol = sparrow ? 0xd8c8a8 : 0xd7dde2;
+      const body = new THREE.Mesh(new THREE.SphereGeometry(sparrow ? 0.2 : 0.24, 12, 10), mk(bodyCol));
+      body.scale.set(0.9, 0.9, 1.35);
+      g.add(body);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(sparrow ? 0.17 : 0.2, 10, 8), mk(bellyCol));
+      belly.position.set(0, -0.06, 0.04);
+      belly.scale.set(0.8, 0.7, 1.1);
+      g.add(belly);
+      const headM = new THREE.Mesh(new THREE.SphereGeometry(sparrow ? 0.11 : 0.13, 10, 8), mk(bodyCol));
+      headM.position.set(0, 0.16, 0.22);
+      g.add(headM);
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 6), mk(0xe08a2a));
+      beak.position.set(0, 0.15, 0.36);
+      beak.rotation.x = Math.PI / 2;
+      g.add(beak);
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.4), mk(sparrow ? 0x6d5236 : 0x6d7780));
+        wing.position.set(side * 0.24, 0.05, -0.02);
+        wing.rotation.z = side * 0.35;
+        g.add(wing);
+        wings.push(wing);
+      }
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.3), mk(bodyCol));
+      tail.position.set(0, 0.02, -0.32);
+      tail.rotation.x = 0.25;
+      g.add(tail);
+    }
+
+    g.userData.wings = wings;
+    return g;
+  }
+
+  buildDropMarker(color) {
+    // White dotted ring on the road showing where the mess will land.
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      userData: { disposable: true },
+    });
+    const dotGeo = new THREE.SphereGeometry(0.065, 6, 5);
+    dotGeo.scale(1, 0.35, 1);
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2;
+      const dot = new THREE.Mesh(dotGeo, mat);
+      dot.position.set(Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95);
+      g.add(dot);
+    }
+    g.userData.mat = mat;
+    return g;
+  }
+
+  buildSplat(kind) {
+    const g = new THREE.Group();
+    if (kind === 'poop') {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xf5f5e8,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        userData: { disposable: true },
+      });
+      const core = new THREE.Mesh(new THREE.CircleGeometry(0.34, 10), mat);
+      core.rotation.x = -Math.PI / 2;
+      g.add(core);
+      for (let i = 0; i < 5; i += 1) {
+        const blob = new THREE.Mesh(new THREE.CircleGeometry(0.2 + (i % 3) * 0.07, 8), mat);
+        blob.rotation.x = -Math.PI / 2;
+        blob.position.set(Math.cos(i * 2.1) * 0.35, 0.01, Math.sin(i * 2.1) * 0.3);
+        g.add(blob);
+      }
+      g.userData.mat = mat;
+    } else {
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9, userData: { disposable: true } });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f7a32, roughness: 0.9, userData: { disposable: true } });
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.9, 6), stemMat);
+      stem.rotation.z = Math.PI / 2;
+      stem.position.y = 0.07;
+      g.add(stem);
+      for (const side of [-1, 1]) {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4), leafMat);
+        leaf.position.set(side * 0.3, 0.05, 0);
+        leaf.scale.set(1, 0.3, 0.6);
+        g.add(leaf);
+      }
+      g.userData.mat = leafMat;
+    }
+    return g;
+  }
+
   spawnCoin(s, lane, y = 0.72) {
     const mesh = new THREE.Mesh(this.coinGeo, this.mats.coin);
     this.placeOnTrack(mesh, s, lane * LANE_SPACING, y);
@@ -477,6 +998,151 @@ export class WorldEntities {
     });
   }
 
+  spawnTempo(s, lane) {
+    const mesh = this.buildTempoMesh();
+    this.placeOnTrack(mesh, s, lane * LANE_SPACING, 0);
+    this.group.add(mesh);
+    this.tempos.push({
+      mesh,
+      kind: 'tempo',
+      s,
+      lane,
+      lateral: lane * LANE_SPACING,
+      wheels: mesh.userData.wheels || [],
+      frontLen: 1.4,
+      backLen: 1.4,
+      hit: false,
+    });
+  }
+
+  spawnTrain(s, lane) {
+    const mesh = this.buildTrainMesh();
+    this.placeOnTrack(mesh, s, lane * LANE_SPACING, 0);
+    this.group.add(mesh);
+    this.trains.push({
+      mesh,
+      kind: 'train',
+      s,
+      lane,
+      lateral: lane * LANE_SPACING,
+      wheels: mesh.userData.wheels || [],
+      frontLen: 3.5,
+      backLen: 13,
+      hit: false,
+    });
+  }
+
+  spawnBike(s, lane) {
+    const mesh = this.buildBikeMesh();
+    this.placeOnTrack(mesh, s, lane * LANE_SPACING, 0);
+    this.group.add(mesh);
+    this.bikes.push({
+      mesh,
+      kind: 'bike',
+      s,
+      lane,
+      lateral: lane * LANE_SPACING,
+      wheels: mesh.userData.wheels || [],
+      frontLen: 1.0,
+      backLen: 1.0,
+      canJumpOver: true,
+      hit: false,
+    });
+  }
+
+  spawnCrowd(s, lane) {
+    const count = 4 + Math.floor(Math.random() * 3);
+    const members = [];
+    for (let i = 0; i < count; i += 1) {
+      const mesh = this.buildPersonMesh();
+      this.group.add(mesh);
+      members.push({
+        mesh,
+        offsetS: randRange(Math.random, -2.2, 2.2),
+        offsetX: randRange(Math.random, -0.75, 0.75),
+        phase: Math.random() * Math.PI * 2,
+        walkSpeed: randRange(Math.random, 0.7, 1.3),
+        legs: mesh.userData.legs,
+        arms: mesh.userData.arms,
+        head: mesh.userData.head,
+      });
+    }
+    this.crowds.push({ s, lane, lateral: lane * LANE_SPACING, members, hit: false });
+  }
+
+  spawnDropping(s, lane) {
+    const kind = this.mode.id === 'jungle' ? 'stem' : 'poop';
+    const creatureKind =
+      this.mode.id === 'jungle' ? 'monkey' : this.mode.id === 'snow' ? 'sparrow' : 'pigeon';
+    const lateral = lane * LANE_SPACING;
+
+    const creature = this.buildCreatureMesh(creatureKind);
+    const baseY = creatureKind === 'monkey' ? 4.6 : 5.4;
+    this.placeOnTrack(creature, s, lateral, baseY);
+    this.group.add(creature);
+
+    const marker = this.buildDropMarker(kind === 'poop' ? 0xffffff : 0xa8c46a);
+    this.placeOnTrack(marker, s, lateral, 0);
+    marker.visible = false;
+    this.group.add(marker);
+
+    this.droppings.push({
+      creature,
+      creatureKind,
+      marker,
+      kind,
+      s,
+      lane,
+      lateral,
+      state: 'waiting',
+      baseY,
+      fallDur: 0.5,
+      timer: 0,
+      drop: null,
+      dropStartY: baseY,
+      splat: null,
+      hit: false,
+      flee: false,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  spawnPerson(s) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const lateral = side * randRange(Math.random, 4.55, 5.35);
+    const mesh = this.buildPersonMesh();
+    this.placeOnTrack(mesh, s, lateral, 0.14);
+    this.group.add(mesh);
+    this.people.push({
+      mesh,
+      s,
+      lateral,
+      dir: Math.random() < 0.5 ? 1 : -1,
+      walkSpeed: randRange(Math.random, 0.7, 1.5),
+      phase: Math.random() * Math.PI * 2,
+      legs: mesh.userData.legs,
+      arms: mesh.userData.arms,
+      head: mesh.userData.head,
+    });
+  }
+
+  // Pick a lane with clear road between the player and a vehicle spawn point,
+  // so oncoming traffic never drives through barriers or other vehicles.
+  pickClearLane(playerS, vehicleS, backLen = 8) {
+    const free = LANES.filter((lane) => {
+      const blockedByObstacle = this.obstacles.some(
+        (o) => o.lane === lane && o.s > playerS + 3 && o.s < vehicleS + backLen
+      );
+      const blockedByVehicle =
+        this.tempos.some((t) => t.lane === lane && Math.abs(t.s - vehicleS) < 34) ||
+        this.trains.some((t) => t.lane === lane && Math.abs(t.s - vehicleS) < 40) ||
+        this.bikes.some((t) => t.lane === lane && Math.abs(t.s - vehicleS) < 30) ||
+        this.crowds.some((c) => c.lane === lane && Math.abs(c.s - vehicleS) < 26);
+      return !blockedByObstacle && !blockedByVehicle;
+    });
+    return free.length ? pick(Math.random, free) : null;
+  }
+
   spawnFallingHazard(s, lane, playerS, speed) {
     const mesh = this.buildFallingMesh();
     const rubble = this.buildRubblePile();
@@ -574,7 +1240,58 @@ export class WorldEntities {
     let reach = 8;
 
     const roll = Math.random();
-    if (roll < 0.32) {
+    if (roll < 0.07) {
+      // Oncoming train: fast, heavy and impossible to jump over.
+      const trainS = Math.max(s + 16, playerS + 95);
+      const trainLane = this.pickClearLane(playerS, trainS, 16);
+      if (trainLane !== null) {
+        this.spawnTrain(trainS, trainLane);
+        reach = Math.max(reach, trainS - s + 8);
+        this.spawnCoinLine(
+          s + 5,
+          pick(Math.random, LANES.filter((l) => l !== trainLane)),
+          4,
+          2.1,
+          false
+        );
+      } else {
+        this.spawnCoinLine(s + 3, safeLane, 4, 2.2, false);
+      }
+    } else if (roll < 0.17) {
+      // Oncoming Nepali tempo: a three-wheeler driving toward the runner.
+      const tempoS = Math.max(s + 14, playerS + 80);
+      const tempoLane = this.pickClearLane(playerS, tempoS);
+      if (tempoLane !== null) {
+        this.spawnTempo(tempoS, tempoLane);
+        reach = Math.max(reach, tempoS - s + 8);
+        this.spawnCoinLine(
+          s + 5,
+          pick(Math.random, LANES.filter((l) => l !== tempoLane)),
+          4,
+          2.1,
+          false
+        );
+      } else {
+        this.spawnCoinLine(s + 3, safeLane, 4, 2.2, false);
+      }
+    } else if (roll < 0.27) {
+      // Superbike: very fast oncoming rider. Jump over it or change lane.
+      const bikeS = Math.max(s + 18, playerS + 105);
+      const bikeLane = this.pickClearLane(playerS, bikeS);
+      if (bikeLane !== null) {
+        this.spawnBike(bikeS, bikeLane);
+        reach = Math.max(reach, bikeS - s + 8);
+        this.spawnCoinLine(
+          s + 5,
+          pick(Math.random, LANES.filter((l) => l !== bikeLane)),
+          4,
+          2.1,
+          false
+        );
+      } else {
+        this.spawnCoinLine(s + 3, safeLane, 4, 2.2, false);
+      }
+    } else if (roll < 0.48) {
       // Falling hazards with coins
       const fallLane = pick(Math.random, LANES);
       const fallOffset = randRange(Math.random, 9, 13);
@@ -591,7 +1308,7 @@ export class WorldEntities {
         this.spawnFallingHazard(s + secondOffset, secondLane, playerS, speed);
         reach = Math.max(reach, secondOffset);
       }
-    } else if (roll < 0.55) {
+    } else if (roll < 0.64) {
       // Force jump or slide across lanes sometimes
       const forceKind = Math.random() < 0.55 ? 'jump' : 'slide';
       for (const l of LANES) {
@@ -599,7 +1316,7 @@ export class WorldEntities {
       }
       reach = Math.max(reach, 8);
       this.spawnCoinLine(s + 4, safeLane, 4, 2.0, forceKind === 'jump');
-    } else if (roll < 0.75) {
+    } else if (roll < 0.8) {
       const obsLane1 = otherLanes[0];
       const obsLane2 = otherLanes[1];
       const k1 = pick(Math.random, ['jump', 'slide', 'jump']); // bias toward jump/slide
@@ -608,7 +1325,7 @@ export class WorldEntities {
       this.spawnObstacle(s + 9.5, obsLane2, k2);
       reach = Math.max(reach, 9.5);
       this.spawnCoinLine(s + 3, safeLane, 4, 2.1, k1 === 'jump');
-    } else if (roll < 0.9) {
+    } else if (roll < 0.92) {
       const obsLane = otherLanes[0];
       const fallLane = pick(Math.random, LANES.filter((l) => l !== obsLane));
       const fallOffset = randRange(Math.random, 11.5, 14.5);
@@ -637,6 +1354,24 @@ export class WorldEntities {
       if (obs.s >= playerS - 3 && obs.s <= playerS + range) {
         obs.hit = true;
         obs.mesh.visible = false;
+      }
+    }
+    for (const t of this.tempos) {
+      if (t.s >= playerS - 3 && t.s <= playerS + range) {
+        t.hit = true;
+        t.mesh.visible = false;
+      }
+    }
+    for (const t of this.trains) {
+      if (t.s >= playerS - 3 && t.s <= playerS + range) {
+        t.hit = true;
+        t.mesh.visible = false;
+      }
+    }
+    for (const t of this.bikes) {
+      if (t.s >= playerS - 3 && t.s <= playerS + range) {
+        t.hit = true;
+        t.mesh.visible = false;
       }
     }
     for (const f of this.falling) {
@@ -843,6 +1578,85 @@ export class WorldEntities {
       }
     }
 
+    // Oncoming traffic drives toward the runner and speeds up with the score.
+    this.updateOncoming(this.tempos, dt, player, time, callbacks, (ps) => Math.min(2.6 + ps / 160, 8.5));
+    this.updateOncoming(this.trains, dt, player, time, callbacks, (ps) => Math.min(6.5 + ps / 200, 13));
+    this.updateOncoming(this.bikes, dt, player, time, callbacks, (ps) => Math.min(14 + ps / 110, 26));
+
+    // Crowds walking on the road: run around them without touching.
+    while (this.nextCrowdS < player.s + 150) {
+      const crowdLane = this.pickClearLane(player.s, this.nextCrowdS + 4, 8);
+      if (crowdLane !== null) this.spawnCrowd(this.nextCrowdS, crowdLane);
+      this.nextCrowdS += randRange(Math.random, 90, 150);
+    }
+    for (let i = this.crowds.length - 1; i >= 0; i -= 1) {
+      const c = this.crowds[i];
+      if (c.s < player.s - 16) {
+        for (const m of c.members) {
+          this.group.remove(m.mesh);
+          disposeGroup(m.mesh);
+        }
+        this.crowds.splice(i, 1);
+        continue;
+      }
+      c.s += 0.9 * dt;
+      for (const m of c.members) {
+        m.offsetS += m.walkSpeed * dt;
+        if (c.hit) m.offsetX += (m.offsetX >= 0 ? 1 : -1) * dt * 1.6;
+        const ms = c.s + m.offsetS;
+        const lat = c.lateral + m.offsetX;
+        this.placeOnTrack(m.mesh, ms, lat, 0);
+        const swing = Math.sin(time * 5.4 + m.phase) * 0.55;
+        m.legs[0].rotation.x = swing;
+        m.legs[1].rotation.x = -swing;
+        m.arms[0].rotation.x = -swing * 0.75;
+        m.arms[1].rotation.x = swing * 0.75;
+        m.head.rotation.y = Math.sin(time * 0.8 + m.phase) * 0.3;
+
+        if (!c.hit && !player.dead) {
+          if (Math.abs(ms - player.s) < 0.9 && Math.abs(lat - player.lateral) < 0.85) {
+            c.hit = true;
+            callbacks.onStumble?.();
+          }
+        }
+      }
+    }
+
+    // Birds and monkeys overhead: dodge the mess they drop.
+    while (this.nextDropS < player.s + 130) {
+      const lane = pick(Math.random, LANES);
+      const busy = this.obstacles.some(
+        (o) => o.lane === lane && Math.abs(o.s - this.nextDropS) < 7
+      );
+      if (!busy) this.spawnDropping(this.nextDropS, lane);
+      this.nextDropS += randRange(Math.random, 70, 120);
+    }
+    this.updateDroppings(dt, player, speed, time, callbacks);
+
+    // Pedestrians stroll along both sidewalks.
+    while (this.nextPersonS < player.s + 165) {
+      this.spawnPerson(this.nextPersonS);
+      this.nextPersonS += randRange(Math.random, 9, 22);
+    }
+    for (let i = this.people.length - 1; i >= 0; i -= 1) {
+      const p = this.people[i];
+      if (p.s < player.s - 14 || p.s > player.s + 195) {
+        this.group.remove(p.mesh);
+        disposeGroup(p.mesh);
+        this.people.splice(i, 1);
+        continue;
+      }
+      p.s += p.dir * p.walkSpeed * dt;
+      this.placeOnTrack(p.mesh, p.s, p.lateral, 0.14);
+      p.mesh.rotation.y = roadAngle(p.s) + (p.dir > 0 ? 0 : Math.PI);
+      const swing = Math.sin(time * 5.2 + p.phase) * 0.55;
+      p.legs[0].rotation.x = swing;
+      p.legs[1].rotation.x = -swing;
+      p.arms[0].rotation.x = -swing * 0.75;
+      p.arms[1].rotation.x = swing * 0.75;
+      p.head.rotation.y = Math.sin(time * 0.7 + p.phase) * 0.35;
+    }
+
     // Update static obstacles
     for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
       const obs = this.obstacles[i];
@@ -919,6 +1733,145 @@ export class WorldEntities {
     }
   }
 
+  updateOncoming(list, dt, player, time, callbacks, speedFor) {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const v = list[i];
+      const front = v.frontLen ?? 1.4;
+      const back = v.backLen ?? 1.4;
+      if (v.s < player.s - (back + 12)) {
+        this.group.remove(v.mesh);
+        disposeGroup(v.mesh);
+        list.splice(i, 1);
+        continue;
+      }
+
+      const vSpeed = speedFor(player.s);
+      v.s -= vSpeed * dt;
+      this.placeOnTrack(v.mesh, v.s, v.lateral, 0);
+      // The models face forward along +s, so flip them to face the runner.
+      v.mesh.rotation.y += Math.PI;
+      v.mesh.position.y = Math.abs(Math.sin(time * 16 + v.s * 0.6)) * 0.02;
+      const wheelSpin = (vSpeed * dt) / 0.34;
+      for (const w of v.wheels) w.rotation.x += wheelSpin;
+
+      if (!v.hit && !player.dead) {
+        const dx = Math.abs(v.lateral - player.lateral);
+        const inLine = player.s > v.s - front - 0.45 && player.s < v.s + back + 0.45;
+        const jumpedOver = v.canJumpOver && player.jumpHeight > 1.0;
+        if (inLine && dx < 1.0 && !jumpedOver) {
+          v.hit = true;
+          callbacks.onHit?.(v.kind, v);
+        }
+      }
+    }
+  }
+
+  updateDroppings(dt, player, speed, time, callbacks) {
+    for (let i = this.droppings.length - 1; i >= 0; i -= 1) {
+      const d = this.droppings[i];
+      const dist = d.s - player.s;
+      if (dist < -14) {
+        this.removeDropping(i);
+        continue;
+      }
+
+      // Creature animation: flapping wings / bobbing monkey
+      const wings = d.creature.userData.wings || [];
+      if (!d.flee) {
+        d.creature.position.y = d.baseY + Math.sin(time * 2.4 + d.phase) * 0.18;
+      } else {
+        d.creature.position.y += dt * 6;
+        if (d.creature.position.y > d.baseY + 12) d.creature.visible = false;
+      }
+      const flap = Math.sin(time * 18 + d.phase);
+      for (let k = 0; k < wings.length; k += 1) {
+        wings[k].rotation.z = (k === 0 ? 1 : -1) * (0.35 + flap * 0.5);
+      }
+
+      if (d.state === 'waiting') {
+        d.marker.visible = dist < 70 && dist > -2;
+        if (d.marker.visible) {
+          d.marker.scale.setScalar(0.85 + Math.sin(time * 8 + d.phase) * 0.1);
+          d.marker.userData.mat.opacity = dist < 28 ? 0.95 : 0.5;
+        }
+        if (dist > 2 && dist <= Math.max(10, speed * 0.9)) {
+          d.state = 'falling';
+          d.fallDur = clamp(dist / Math.max(8, speed), 0.3, 0.7);
+          d.timer = 0;
+          d.dropStartY = d.creature.position.y;
+          if (d.kind === 'poop') {
+            d.drop = new THREE.Mesh(
+              new THREE.SphereGeometry(0.16, 8, 6),
+              new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6, userData: { disposable: true } })
+            );
+          } else {
+            d.drop = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.05, 0.07, 0.9, 6),
+              new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9, userData: { disposable: true } })
+            );
+          }
+          this.group.add(d.drop);
+        }
+      } else if (d.state === 'falling') {
+        d.timer += dt;
+        const t = clamp(d.timer / d.fallDur, 0, 1);
+        const y = d.dropStartY * (1 - t * t);
+        this.placeOnTrack(d.drop, d.s, d.lateral, y);
+        d.drop.rotation.x += dt * 9;
+        if (t >= 1) {
+          d.state = 'splat';
+          d.timer = 0;
+          d.flee = true;
+          this.placeOnTrack(d.drop, d.s, d.lateral, 0.04);
+          d.splat = this.buildSplat(d.kind);
+          this.placeOnTrack(d.splat, d.s, d.lateral, 0.03);
+          this.group.add(d.splat);
+        }
+      } else if (d.state === 'splat') {
+        d.timer += dt;
+        const fade = clamp(1 - (d.timer - 1.4) / 0.9, 0, 1);
+        if (d.splat) {
+          d.splat.scale.setScalar(0.8 + Math.min(0.25, d.timer * 0.6));
+          if (d.splat.userData.mat && d.splat.userData.mat.transparent) {
+            d.splat.userData.mat.opacity = 0.85 * fade;
+          }
+        }
+        if (d.timer > 2.4) {
+          this.removeDropping(i);
+          continue;
+        }
+      }
+
+      // The mess (falling or fresh on the ground) trips the runner
+      const fresh = d.state === 'splat' && d.timer < 1.2;
+      if (!d.hit && !player.dead && (d.state === 'falling' || fresh)) {
+        const dz = Math.abs(d.s - player.s);
+        const dx = Math.abs(d.lateral - player.lateral);
+        if (dz < 1.3 && dx < 1.0) {
+          d.hit = true;
+          callbacks.onStumble?.();
+        }
+      }
+    }
+  }
+
+  removeDropping(index) {
+    const d = this.droppings[index];
+    this.group.remove(d.creature);
+    disposeGroup(d.creature);
+    this.group.remove(d.marker);
+    disposeGroup(d.marker);
+    if (d.drop) {
+      this.group.remove(d.drop);
+      disposeGroup(d.drop);
+    }
+    if (d.splat) {
+      this.group.remove(d.splat);
+      disposeGroup(d.splat);
+    }
+    this.droppings.splice(index, 1);
+  }
+
   removeFalling(index) {
     const f = this.falling[index];
     this.group.remove(f.mesh);
@@ -941,6 +1894,18 @@ export class WorldEntities {
   dispose() {
     this.scene.remove(this.group);
     for (const obs of this.obstacles) disposeGroup(obs.mesh);
+    for (const t of this.tempos) disposeGroup(t.mesh);
+    for (const t of this.trains) disposeGroup(t.mesh);
+    for (const t of this.bikes) disposeGroup(t.mesh);
+    for (const c of this.crowds) for (const m of c.members) disposeGroup(m.mesh);
+    for (const d of this.droppings) {
+      disposeGroup(d.creature);
+      disposeGroup(d.marker);
+      if (d.drop) disposeGroup(d.drop);
+      if (d.splat) disposeGroup(d.splat);
+    }
+    for (const p of this.people) disposeGroup(p.mesh);
+    this.contactShadowMat.dispose();
     for (const f of this.falling) {
       disposeGroup(f.mesh);
       disposeGroup(f.rubble);
@@ -956,7 +1921,14 @@ export class WorldEntities {
     this.tileGeo.dispose();
     this.iceShardGeo.dispose();
     this.pumpkinChunkGeo.dispose();
+    this.wheelGeo.dispose();
     this.obstacles.length = 0;
+    this.tempos.length = 0;
+    this.trains.length = 0;
+    this.bikes.length = 0;
+    this.crowds.length = 0;
+    this.droppings.length = 0;
+    this.people.length = 0;
     this.falling.length = 0;
     this.shatteredPieces.length = 0;
     this.coins.length = 0;
@@ -973,7 +1945,7 @@ function minObstacleGap(speed) {
 
 function disposeGroup(group) {
   group.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
+    if (obj.geometry && !obj.geometry.userData?.shared) obj.geometry.dispose();
     if (obj.material && obj.material.userData?.disposable) {
       obj.material.dispose();
     }

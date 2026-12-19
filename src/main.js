@@ -12,6 +12,9 @@ const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('game-canvas'),
   dangerVignette: $('danger-vignette'),
+  horrorOverlay: $('horror-overlay'),
+  horrorBanner: $('horror-banner'),
+  horrorTime: $('horror-time'),
   flash: $('flash-overlay'),
   hud: $('hud'),
   hudModeDot: $('hud-mode-dot'),
@@ -254,6 +257,8 @@ function beginRun() {
   sound.ensureContext();
   runCoinsCommitted = 0;
   els.dangerVignette.classList.remove('active');
+  els.horrorOverlay.classList.remove('active');
+  els.horrorBanner.classList.add('hidden');
   els.hudWarning.classList.add('hidden');
   els.hudPopup.classList.add('hidden');
   els.barkBox.classList.add('hidden');
@@ -500,12 +505,17 @@ function finishGkChallenge() {
 }
 
 const game = new Game(els.canvas, sound, {
-  onHudUpdate: ({ distance, coins, multiplier, powerups, powerupDuration, shielded, chaseGap, hunting }) => {
+  onHudUpdate: ({ distance, coins, multiplier, powerups, powerupDuration, shielded, chaseGap, hunting, horror }) => {
     els.hudDistance.textContent = formatNumber(distance);
     els.hudCoins.textContent = formatNumber(coins);
     els.hudMult.textContent = `${multiplier}x`;
     const best = Math.max(distance, save.best[selectedModeId] || 0);
     els.hudBest.textContent = `${formatNumber(best)}m`;
+
+    const horrorLeft = horror || 0;
+    els.horrorBanner.classList.toggle('hidden', horrorLeft <= 0);
+    els.horrorOverlay.classList.toggle('active', horrorLeft > 0);
+    if (horrorLeft > 0) els.horrorTime.textContent = Math.ceil(horrorLeft);
 
     const pursuerName = MODES[selectedModeId].follower.name;
     const gap = Math.max(0.5, chaseGap ?? 5.0);
@@ -538,6 +548,8 @@ const game = new Game(els.canvas, sound, {
   },
   onGameOver: ({ mode, distance, coins, closeCalls, quote, tip, caught }) => {
     els.dangerVignette.classList.remove('active');
+    els.horrorOverlay.classList.remove('active');
+    els.horrorBanner.classList.add('hidden');
     // Bank newly earned coins since last checkpoint/revive
     const deltaCoins = Math.max(0, coins - runCoinsCommitted);
     runCoinsCommitted = coins;

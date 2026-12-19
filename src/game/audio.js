@@ -7,6 +7,8 @@ export class SoundEngine {
     this.musicTimer = null;
     this.step = 0;
     this.running = false;
+    this.horrorNodes = null;
+    this.horrorShriek = null;
   }
 
   ensureContext() {
@@ -146,6 +148,91 @@ export class SoundEngine {
     [392, 493.88, 587.33, 783.99].forEach((f, i) => {
       this.tone({ freq: f, type: 'sine', dur: 0.35, gain: 0.11, delay: i * 0.07 });
     });
+  }
+
+  playBatScreech() {
+    this.tone({ freq: 1800, endFreq: 420, type: 'sawtooth', dur: 0.28, gain: 0.07 });
+    this.noise({ dur: 0.2, gain: 0.05, filterFreq: 3000 });
+  }
+
+  startHorror() {
+    if (this.horrorNodes) return;
+    if (!this.musicEnabled && !this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.linearRampToValueAtTime(0.14, now + 2.5);
+    master.connect(ctx.destination);
+
+    // Low dissonant drone
+    const drones = [];
+    for (const [i, f] of [55, 58.27, 110.6].entries()) {
+      const osc = ctx.createOscillator();
+      osc.type = i === 2 ? 'sawtooth' : 'sine';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = i === 2 ? 0.06 : 0.22;
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      drones.push(osc);
+    }
+
+    // Whispering wind noise
+    const len = Math.floor(ctx.sampleRate * 2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = buf;
+    noiseSrc.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 480;
+    filter.Q.value = 0.9;
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.value = 0.3;
+    noiseSrc.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(master);
+    noiseSrc.start(now);
+
+    // Slow wobble on the drone
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.13;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 8;
+    lfo.connect(lfoGain);
+    lfoGain.connect(drones[0].frequency);
+    lfo.start(now);
+
+    this.horrorNodes = { master, stops: [...drones, noiseSrc, lfo] };
+    this.horrorShriek = window.setInterval(() => {
+      if (!this.horrorNodes) return;
+      this.tone({ freq: 700 + Math.random() * 900, endFreq: 90, type: 'sawtooth', dur: 1.3, gain: 0.045 });
+    }, 5200);
+  }
+
+  stopHorror() {
+    window.clearInterval(this.horrorShriek);
+    this.horrorShriek = null;
+    if (!this.horrorNodes) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const { master, stops } = this.horrorNodes;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), now);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+    for (const node of stops) {
+      try {
+        node.stop(now + 1.3);
+      } catch {
+        // already stopped
+      }
+    }
+    this.horrorNodes = null;
   }
 
   startMusic(modeId = 'kathmandu') {

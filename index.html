@@ -15,6 +15,7 @@
     <div id="app">
       <canvas id="game-canvas"></canvas>
       <div id="danger-vignette" class="danger-vignette" aria-hidden="true"></div>
+      <div id="horror-overlay" class="horror-overlay" aria-hidden="true"></div>
       <div id="flash-overlay" class="flash-overlay" aria-hidden="true"></div>
 
       <!-- In-Game HUD -->
@@ -45,6 +46,9 @@
               <span id="hud-warning-text">ROOFTOP FALLING!</span>
             </div>
             <div id="hud-popup" class="popup-toast hidden"></div>
+            <div id="horror-banner" class="horror-banner hidden">
+              <span class="horror-skull">☠</span> HORROR MODE · <span id="horror-time">60</span>s
+            </div>
             <div id="boost-hud" class="boost-hud"></div>
           </div>
 

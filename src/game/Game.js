@@ -41,6 +41,9 @@ export class Game {
     this.state = 'menu'; // 'menu' | 'story' | 'playing' | 'paused' | 'gameover'
     this.time = 0;
     this.shake = 0;
+    this.horrorActive = false;
+    this.horrorTimer = 0;
+    this.horrorSmile = null;
 
     // Run stats
     this.distance = 0;
@@ -158,6 +161,9 @@ export class Game {
 
   setState(nextState) {
     this.state = nextState;
+    if (nextState === 'menu' || nextState === 'story' || nextState === 'gameover') {
+      this.endHorror();
+    }
     if (nextState === 'playing') {
       this.sound.startMusic(this.mode.id);
     } else if (nextState === 'menu' || nextState === 'paused' || nextState === 'gameover') {
@@ -166,6 +172,7 @@ export class Game {
   }
 
   startRun() {
+    this.endHorror();
     this.loadMode(this.mode.id);
     this.setState('playing');
     this.follower.setRush(false);
@@ -214,6 +221,106 @@ export class Game {
       text: this.mode.revive.line,
     });
     this.callbacks.onStateChange?.('playing');
+  }
+
+  startHorror() {
+    if (this.horrorActive) return;
+    this.horrorActive = true;
+    this.horrorTimer = 60;
+    this.sound.stopMusic();
+    this.sound.startHorror();
+    this.sky.group.visible = false;
+    this.buildHorrorSmile();
+    this.shake = Math.max(this.shake, 0.5);
+    this.callbacks.onPopup?.('THE BAT HAS AWAKENED SOMETHING...');
+    this.callbacks.onWarning?.('HORROR MODE — SURVIVE 60 SECONDS');
+  }
+
+  endHorror() {
+    if (!this.horrorActive) return;
+    this.horrorActive = false;
+    this.horrorTimer = 0;
+    this.sound.stopHorror();
+    if (this.sky) this.sky.group.visible = true;
+    if (this.horrorSmile) {
+      this.scene.remove(this.horrorSmile);
+      this.horrorSmile.geometry.dispose();
+      this.horrorSmile.material.map?.dispose();
+      this.horrorSmile.material.dispose();
+      this.horrorSmile = null;
+    }
+    this.hemiLight.color.set(this.mode.hemiSky);
+    this.hemiLight.groundColor.set(this.mode.hemiGround);
+    this.hemiLight.intensity = 1.05;
+    this.sunLight.color.set(this.mode.sun);
+    this.sunLight.intensity = this.mode.sunIntensity;
+    if (this.scene.fog) this.scene.fog.density = 0.0085;
+  }
+
+  applyHorrorAtmosphere() {
+    this.scene.fog.color.setRGB(0.012, 0.002, 0.002);
+    this.scene.fog.density = 0.055;
+    this.hemiLight.color.setHex(0x5a0d0d);
+    this.hemiLight.groundColor.setHex(0x180000);
+    this.hemiLight.intensity = 0.25;
+    this.sunLight.color.setHex(0x8a1010);
+    this.sunLight.intensity = 0.4;
+    if (this.horrorSmile) {
+      const aheadS = this.player.s + 130;
+      this.horrorSmile.position.set(roadCenter(aheadS), 36, aheadS);
+      this.horrorSmile.lookAt(this.camera.position.x, 6, this.camera.position.z);
+      this.horrorSmile.material.opacity = 0.8 + Math.sin(this.time * 2.6) * 0.15;
+      this.horrorSmile.scale.setScalar(1 + Math.sin(this.time * 1.3) * 0.04);
+    }
+  }
+
+  buildHorrorSmile() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    // Bloody grin drawn across the sky
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(255, 20, 10, 0.9)';
+    ctx.shadowBlur = 24;
+    ctx.strokeStyle = '#8a0a04';
+    ctx.lineWidth = 30;
+    ctx.beginPath();
+    ctx.arc(256, 0, 190, Math.PI * 0.2, Math.PI * 0.8);
+    ctx.stroke();
+
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#c81a0e';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(256, 0, 186, Math.PI * 0.24, Math.PI * 0.76);
+    ctx.stroke();
+
+    // Dripping blood
+    ctx.shadowBlur = 4;
+    for (let i = 0; i < 11; i += 1) {
+      const x = 90 + i * 34 + (i % 3) * 4;
+      const len = 22 + ((i * 37) % 70);
+      ctx.fillStyle = i % 2 ? '#7a0602' : '#9c0b05';
+      ctx.beginPath();
+      ctx.ellipse(x, 128 + len * 0.5, 4 + (i % 3) * 2, len * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide,
+    });
+    const smile = new THREE.Mesh(new THREE.PlaneGeometry(95, 47.5), material);
+    smile.renderOrder = -5;
+    this.scene.add(smile);
+    this.horrorSmile = smile;
   }
 
   snapCameraMenu() {
@@ -301,6 +408,14 @@ export class Game {
       if (entity?.mesh) entity.mesh.visible = false;
       this.particles.emitHazardImpact(this.player.group.position.x, 0.5, this.player.s);
       this.callbacks.onPopup?.('BOOST TAIL SAVED YOU!');
+      return;
+    }
+
+    if (kind === 'bat') {
+      // The bat does not kill: it curses the run with one minute of horror.
+      if (entity?.mesh) entity.mesh.visible = false;
+      this.sound.playBatScreech();
+      this.startHorror();
       return;
     }
 
@@ -416,6 +531,7 @@ export class Game {
       shielded: this.player.shielded,
       chaseGap: this.chaseGap,
       hunting: this.surgeTimer > 0,
+      horror: this.horrorTimer,
     });
   }
 
@@ -532,8 +648,20 @@ export class Game {
     this.scene.fog.color.copy(this.sky.currentFog);
     this.sky.update(dt, this.camera, this.time);
 
+    // Horror curse lasts one minute
+    if (this.horrorTimer > 0) {
+      this.horrorTimer = Math.max(0, this.horrorTimer - dt);
+      if (this.horrorTimer === 0) {
+        this.endHorror();
+        this.callbacks.onPopup?.('THE SUN RETURNS...');
+        this.sound.startMusic(this.mode.id);
+      }
+    }
+    if (this.horrorActive) this.applyHorrorAtmosphere();
+
     // Update obstacles, falling tiles/avalanches/pumpkins, coins, powerups
     this.entities.update(dt, this.player, this.speed, this.time, {
+      horrorActive: this.horrorActive,
       isMagnetActive: () => this.powerups.magnet > 0,
       onFallImpact: (x, y, z) => {
         this.particles.emitHazardImpact(x, y, z);

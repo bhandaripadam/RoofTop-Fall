@@ -33,6 +33,8 @@ export class WorldEntities {
     this.tempos = [];
     this.trains = [];
     this.bikes = [];
+    this.bats = [];
+    this.ghosts = [];
     this.crowds = [];
     this.droppings = [];
     this.people = [];
@@ -44,6 +46,8 @@ export class WorldEntities {
     this.nextPersonS = 26;
     this.nextCrowdS = 70;
     this.nextDropS = 55;
+    this.nextBatS = 120;
+    this.ghostTimer = 0;
     this.spawnCounter = 0;
 
     // Shared geometries
@@ -811,6 +815,113 @@ export class WorldEntities {
     return g;
   }
 
+  buildBatMesh() {
+    // Small dark bat that swoops at the runner.
+    const g = new THREE.Group();
+    const fur = new THREE.MeshStandardMaterial({
+      color: 0x1a1218,
+      roughness: 0.85,
+      emissive: 0x1a0a0a,
+      emissiveIntensity: 0.3,
+      userData: { disposable: true },
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      emissive: 0xff1a10,
+      emissiveIntensity: 2.0,
+      userData: { disposable: true },
+    });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), fur);
+    body.scale.set(0.8, 0.9, 1.3);
+    g.add(body);
+    const headM = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), fur);
+    headM.position.set(0, 0.05, 0.2);
+    g.add(headM);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 4), fur);
+      ear.position.set(side * 0.06, 0.15, 0.2);
+      g.add(ear);
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), eyeMat);
+      e.position.set(side * 0.045, 0.07, 0.3);
+      g.add(e);
+    }
+
+    const wings = [];
+    const wingGeo = new THREE.BoxGeometry(0.6, 0.02, 0.34);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(wingGeo, fur);
+      wing.position.set(side * 0.4, 0, 0);
+      wing.userData.side = side;
+      g.add(wing);
+      wings.push(wing);
+    }
+    g.userData.wings = wings;
+    return g;
+  }
+
+  buildKichkandiMesh() {
+    // Pale woman in a white sari with long black hair.
+    const g = new THREE.Group();
+    const mk = (color, opts = {}) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts, userData: { disposable: true } });
+    const sari = mk(0xe9e4da, { emissive: 0xbdb6a8, emissiveIntensity: 0.45, roughness: 0.9 });
+    const hairMat = mk(0x0b0a0c, { roughness: 0.95 });
+    const skin = mk(0xcfc4b8, { emissive: 0x8f857a, emissiveIntensity: 0.35, roughness: 0.7 });
+    const eyeMat = mk(0xff2a1a, { emissive: 0xff1a0a, emissiveIntensity: 2.2 });
+
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.62, 1.45, 10, 1, true), sari);
+    skirt.position.y = 0.72;
+    g.add(skirt);
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.3, 5, 8), sari);
+    torso.position.y = 1.35;
+    g.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skin);
+    head.position.y = 1.72;
+    head.scale.set(0.9, 1.05, 0.9);
+    g.add(head);
+    for (const side of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), eyeMat);
+      e.position.set(side * 0.07, 1.74, 0.15);
+      g.add(e);
+    }
+
+    // Long black hair
+    const hairGroup = new THREE.Group();
+    const hairTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 10, 8, 0, Math.PI * 2, 0, 1.6),
+      hairMat
+    );
+    hairGroup.add(hairTop);
+    for (let i = 0; i < 5; i += 1) {
+      const strand = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 4, 6), hairMat);
+      strand.position.set((i - 2) * 0.07, -0.28, -0.14);
+      strand.rotation.x = 0.15;
+      hairGroup.add(strand);
+    }
+    hairGroup.position.y = 1.78;
+    g.add(hairGroup);
+
+    // Reaching arms
+    const arms = [];
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.2, 1.42, 0);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.5, 4, 6), sari);
+      arm.position.y = -0.28;
+      arm.rotation.x = -1.3;
+      shoulder.add(arm);
+      g.add(shoulder);
+      arms.push(shoulder);
+    }
+
+    g.userData.arms = arms;
+    g.userData.hair = hairGroup;
+    return g;
+  }
+
   spawnCoin(s, lane, y = 0.72) {
     const mesh = new THREE.Mesh(this.coinGeo, this.mats.coin);
     this.placeOnTrack(mesh, s, lane * LANE_SPACING, y);
@@ -1107,6 +1218,36 @@ export class WorldEntities {
     });
   }
 
+  spawnBat(s, lane) {
+    const mesh = this.buildBatMesh();
+    this.placeOnTrack(mesh, s, lane * LANE_SPACING, 1.35);
+    this.group.add(mesh);
+    this.bats.push({
+      mesh,
+      s,
+      lane,
+      lateral: lane * LANE_SPACING,
+      wings: mesh.userData.wings || [],
+      hit: false,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  spawnGhost(s) {
+    const mesh = this.buildKichkandiMesh();
+    this.group.add(mesh);
+    this.ghosts.push({
+      mesh,
+      s,
+      lateral: randRange(Math.random, -3.2, 3.2),
+      baseY: randRange(Math.random, 0.15, 0.6),
+      speed: randRange(Math.random, 9, 15),
+      phase: Math.random() * Math.PI * 2,
+      arms: mesh.userData.arms,
+      hair: mesh.userData.hair,
+    });
+  }
+
   spawnPerson(s) {
     const side = Math.random() < 0.5 ? -1 : 1;
     const lateral = side * randRange(Math.random, 4.55, 5.35);
@@ -1374,6 +1515,12 @@ export class WorldEntities {
         t.mesh.visible = false;
       }
     }
+    for (const b of this.bats) {
+      if (b.s >= playerS - 3 && b.s <= playerS + range) {
+        b.hit = true;
+        b.mesh.visible = false;
+      }
+    }
     for (const f of this.falling) {
       if (f.s >= playerS - 3 && f.s <= playerS + range) {
         f.hit = true;
@@ -1576,6 +1723,76 @@ export class WorldEntities {
           p.rz *= 0.85;
         }
       }
+    }
+
+    // Bats swoop at the runner; touching one starts horror mode.
+    if (!callbacks.horrorActive) {
+      while (this.nextBatS < player.s + 150) {
+        const batLane = pick(Math.random, LANES);
+        const busy = this.obstacles.some(
+          (o) => o.lane === batLane && Math.abs(o.s - this.nextBatS) < 6
+        );
+        if (!busy) this.spawnBat(this.nextBatS, batLane);
+        this.nextBatS += randRange(Math.random, 130, 210);
+      }
+    }
+    for (let i = this.bats.length - 1; i >= 0; i -= 1) {
+      const b = this.bats[i];
+      if (b.s < player.s - 12) {
+        this.group.remove(b.mesh);
+        disposeGroup(b.mesh);
+        this.bats.splice(i, 1);
+        continue;
+      }
+      b.s -= (9 + player.s / 100) * dt;
+      this.placeOnTrack(b.mesh, b.s, b.lateral, 1.35);
+      b.mesh.position.y = 1.35 + Math.sin(time * 3 + b.phase) * 0.25;
+      const flap = Math.abs(Math.sin(time * 22 + b.phase));
+      for (const w of b.wings) w.rotation.z = w.userData.side * (0.15 + flap * 0.9);
+
+      if (!b.hit && !player.dead) {
+        const dz = Math.abs(b.s - player.s);
+        const dx = Math.abs(b.lateral - player.lateral);
+        const dodged = player.isSliding || player.jumpHeight > 0.9;
+        if (dz < 1.1 && dx < 1.0 && !dodged) {
+          b.hit = true;
+          callbacks.onHit?.('bat', b);
+        }
+      }
+    }
+
+    // Kichkandi spirits swarm the road while horror mode is active.
+    if (callbacks.horrorActive) {
+      this.ghostTimer -= dt;
+      if (this.ghostTimer <= 0 && this.ghosts.length < 24) {
+        this.ghostTimer = randRange(Math.random, 0.22, 0.45);
+        const count = 1 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < count; k += 1) {
+          this.spawnGhost(player.s + randRange(Math.random, 42, 78));
+        }
+      }
+    }
+    for (let i = this.ghosts.length - 1; i >= 0; i -= 1) {
+      const gh = this.ghosts[i];
+      if (gh.s < player.s - 10) {
+        this.group.remove(gh.mesh);
+        disposeGroup(gh.mesh);
+        this.ghosts.splice(i, 1);
+        continue;
+      }
+      gh.s -= gh.speed * dt;
+      const wob = Math.sin(time * 2.2 + gh.phase);
+      this.placeOnTrack(
+        gh.mesh,
+        gh.s,
+        gh.lateral + wob * 0.5,
+        gh.baseY + Math.sin(time * 1.7 + gh.phase) * 0.18
+      );
+      gh.mesh.rotation.y = roadAngle(gh.s) + Math.PI;
+      gh.mesh.rotation.z = wob * 0.08;
+      gh.arms[0].rotation.x = wob * 0.2;
+      gh.arms[1].rotation.x = -wob * 0.2;
+      gh.hair.rotation.z = wob * 0.1;
     }
 
     // Oncoming traffic drives toward the runner and speeds up with the score.
@@ -1897,6 +2114,8 @@ export class WorldEntities {
     for (const t of this.tempos) disposeGroup(t.mesh);
     for (const t of this.trains) disposeGroup(t.mesh);
     for (const t of this.bikes) disposeGroup(t.mesh);
+    for (const b of this.bats) disposeGroup(b.mesh);
+    for (const gh of this.ghosts) disposeGroup(gh.mesh);
     for (const c of this.crowds) for (const m of c.members) disposeGroup(m.mesh);
     for (const d of this.droppings) {
       disposeGroup(d.creature);
@@ -1926,6 +2145,8 @@ export class WorldEntities {
     this.tempos.length = 0;
     this.trains.length = 0;
     this.bikes.length = 0;
+    this.bats.length = 0;
+    this.ghosts.length = 0;
     this.crowds.length = 0;
     this.droppings.length = 0;
     this.people.length = 0;

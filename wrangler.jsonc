@@ -1,0 +1,13 @@
+{
+  // Deploys the game as static assets to the EXISTING Worker that owns
+  // madanbhandari.me. The name must match the Worker already in the
+  // Cloudflare account, otherwise `wrangler deploy` creates a new Worker
+  // and the domain keeps serving the old site.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "madan-portfolio",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

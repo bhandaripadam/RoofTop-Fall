@@ -861,58 +861,95 @@ export class WorldEntities {
   }
 
   buildKichkandiMesh() {
-    // Pale woman in a white sari with long black hair.
+    // Gaunt woman in a blood-stained white sari with wild black hair.
     const g = new THREE.Group();
     const mk = (color, opts = {}) =>
       new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts, userData: { disposable: true } });
     const sari = mk(0xe9e4da, { emissive: 0xbdb6a8, emissiveIntensity: 0.45, roughness: 0.9 });
-    const hairMat = mk(0x0b0a0c, { roughness: 0.95 });
-    const skin = mk(0xcfc4b8, { emissive: 0x8f857a, emissiveIntensity: 0.35, roughness: 0.7 });
-    const eyeMat = mk(0xff2a1a, { emissive: 0xff1a0a, emissiveIntensity: 2.2 });
+    const hairMat = mk(0x070608, { roughness: 0.95 });
+    const skin = mk(0xb9b7a8, { emissive: 0x6a665c, emissiveIntensity: 0.3, roughness: 0.7 });
+    const socket = mk(0x0a0000, { roughness: 0.9 });
+    const eyeMat = mk(0xff2a1a, { emissive: 0xff1a0a, emissiveIntensity: 2.4 });
+    const blood = mk(0x6e0401, { emissive: 0x2a0000, emissiveIntensity: 0.4, roughness: 0.6 });
+    const mouthMat = mk(0x120000, { roughness: 0.9 });
 
-    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.62, 1.45, 10, 1, true), sari);
-    skirt.position.y = 0.72;
+    // Tattered, blood-stained sari
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.66, 1.5, 10, 1, true), sari);
+    skirt.position.y = 0.75;
     g.add(skirt);
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * Math.PI * 2;
+      const strip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.5, 4), sari);
+      strip.position.set(Math.cos(a) * 0.6, 0.1, Math.sin(a) * 0.6);
+      strip.rotation.x = Math.PI;
+      g.add(strip);
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const stain = new THREE.Mesh(new THREE.CircleGeometry(0.12 + (i % 3) * 0.05, 7), blood);
+      const a = i * 1.7;
+      stain.position.set(Math.cos(a) * 0.35, 0.5 + i * 0.22, Math.sin(a) * 0.35 + 0.25);
+      stain.lookAt(0, stain.position.y, 5);
+      g.add(stain);
+    }
 
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.3, 5, 8), sari);
-    torso.position.y = 1.35;
+    torso.position.y = 1.38;
     g.add(torso);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skin);
-    head.position.y = 1.72;
-    head.scale.set(0.9, 1.05, 0.9);
+    // Tilted head: sunken sockets, burning pupils, gaping mouth
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), skin);
+    head.position.set(0.02, 1.76, 0);
+    head.scale.set(0.9, 1.1, 0.9);
+    head.rotation.z = 0.18;
     g.add(head);
     for (const side of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), eyeMat);
-      e.position.set(side * 0.07, 1.74, 0.15);
-      g.add(e);
+      const hole = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), socket);
+      hole.position.set(0.02 + side * 0.07, 1.79, 0.15);
+      hole.scale.set(1, 1.25, 0.5);
+      g.add(hole);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), eyeMat);
+      pupil.position.set(0.02 + side * 0.07, 1.79, 0.19);
+      g.add(pupil);
     }
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), mouthMat);
+    mouth.position.set(0.02, 1.66, 0.16);
+    mouth.scale.set(0.9, 1.4, 0.5);
+    g.add(mouth);
 
-    // Long black hair
+    // Long wild hair, some strands over the face
     const hairGroup = new THREE.Group();
-    const hairTop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 10, 8, 0, Math.PI * 2, 0, 1.6),
-      hairMat
-    );
-    hairGroup.add(hairTop);
-    for (let i = 0; i < 5; i += 1) {
-      const strand = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 4, 6), hairMat);
-      strand.position.set((i - 2) * 0.07, -0.28, -0.14);
-      strand.rotation.x = 0.15;
+    hairGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8, 0, Math.PI * 2, 0, 1.6), hairMat));
+    for (let i = 0; i < 9; i += 1) {
+      const strand = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.55 + (i % 3) * 0.2, 4, 5), hairMat);
+      const a = (i / 9) * Math.PI * 2;
+      strand.position.set(Math.cos(a) * 0.13, -0.3 - (i % 3) * 0.08, Math.sin(a) * 0.12 - 0.05);
+      strand.rotation.z = Math.cos(a) * 0.35;
+      strand.rotation.x = Math.sin(a) * 0.25 + 0.1;
       hairGroup.add(strand);
     }
-    hairGroup.position.y = 1.78;
+    hairGroup.position.y = 1.8;
+    hairGroup.rotation.z = 0.1;
     g.add(hairGroup);
 
-    // Reaching arms
+    // Long reaching arms ending in claws
     const arms = [];
     for (const side of [-1, 1]) {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.2, 1.42, 0);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.5, 4, 6), sari);
-      arm.position.y = -0.28;
-      arm.rotation.x = -1.3;
-      shoulder.add(arm);
+      shoulder.position.set(side * 0.2, 1.46, 0);
+      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.42, 4, 6), skin);
+      upper.position.y = -0.22;
+      shoulder.add(upper);
+      const hand = new THREE.Group();
+      hand.position.y = -0.46;
+      hand.rotation.x = -1.3;
+      for (let f = -1; f <= 1; f += 1) {
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.16, 4), skin);
+        claw.position.set(f * 0.04, -0.08, 0);
+        claw.rotation.x = Math.PI;
+        hand.add(claw);
+      }
+      shoulder.add(hand);
+      shoulder.rotation.x = -1.25;
       g.add(shoulder);
       arms.push(shoulder);
     }
@@ -1790,9 +1827,9 @@ export class WorldEntities {
       );
       gh.mesh.rotation.y = roadAngle(gh.s) + Math.PI;
       gh.mesh.rotation.z = wob * 0.08;
-      gh.arms[0].rotation.x = wob * 0.2;
-      gh.arms[1].rotation.x = -wob * 0.2;
-      gh.hair.rotation.z = wob * 0.1;
+      gh.arms[0].rotation.x = -1.25 + wob * 0.18;
+      gh.arms[1].rotation.x = -1.25 - wob * 0.18;
+      gh.hair.rotation.z = 0.1 + wob * 0.12;
     }
 
     // Oncoming traffic drives toward the runner and speeds up with the score.

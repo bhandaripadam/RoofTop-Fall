@@ -230,6 +230,13 @@ export class Game {
     this.sound.stopMusic();
     this.sound.startHorror();
     this.sky.group.visible = false;
+    // Remember the normal look so it can be restored exactly.
+    this.horrorSaved = {
+      windowEmissive: this.mats?.windowLit?.emissiveIntensity ?? 1.2,
+      exposure: this.renderer.toneMappingExposure,
+    };
+    if (this.mats?.windowLit) this.mats.windowLit.emissiveIntensity = this.horrorSaved.windowEmissive * 2.1;
+    this.renderer.toneMappingExposure = 1.3;
     this.buildHorrorSmile();
     this.shake = Math.max(this.shake, 0.5);
     this.callbacks.onPopup?.('THE BAT HAS AWAKENED SOMETHING...');
@@ -249,6 +256,11 @@ export class Game {
       this.horrorSmile.material.dispose();
       this.horrorSmile = null;
     }
+    if (this.mats?.windowLit && this.horrorSaved) {
+      this.mats.windowLit.emissiveIntensity = this.horrorSaved.windowEmissive;
+    }
+    this.renderer.toneMappingExposure = this.horrorSaved?.exposure ?? 1.06;
+    this.horrorSaved = null;
     this.hemiLight.color.set(this.mode.hemiSky);
     this.hemiLight.groundColor.set(this.mode.hemiGround);
     this.hemiLight.intensity = 1.05;
@@ -258,18 +270,19 @@ export class Game {
   }
 
   applyHorrorAtmosphere() {
-    this.scene.fog.color.setRGB(0.012, 0.002, 0.002);
-    this.scene.fog.density = 0.055;
-    this.hemiLight.color.setHex(0x5a0d0d);
-    this.hemiLight.groundColor.setHex(0x180000);
-    this.hemiLight.intensity = 0.25;
-    this.sunLight.color.setHex(0x8a1010);
-    this.sunLight.intensity = 0.4;
+    // Pitch-black night, but bright enough to read the road and hazards.
+    this.scene.fog.color.setRGB(0.02, 0.004, 0.004);
+    this.scene.fog.density = 0.028;
+    this.hemiLight.color.setHex(0x4a1212);
+    this.hemiLight.groundColor.setHex(0x1a0505);
+    this.hemiLight.intensity = 0.62;
+    this.sunLight.color.setHex(0xb01810);
+    this.sunLight.intensity = 0.8;
     if (this.horrorSmile) {
       const aheadS = this.player.s + 130;
       this.horrorSmile.position.set(roadCenter(aheadS), 36, aheadS);
       this.horrorSmile.lookAt(this.camera.position.x, 6, this.camera.position.z);
-      this.horrorSmile.material.opacity = 0.8 + Math.sin(this.time * 2.6) * 0.15;
+      this.horrorSmile.material.opacity = 0.85 + Math.sin(this.time * 2.6) * 0.12;
       this.horrorSmile.scale.setScalar(1 + Math.sin(this.time * 1.3) * 0.04);
     }
   }
@@ -277,34 +290,88 @@ export class Game {
   buildHorrorSmile() {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
-    canvas.height = 256;
+    canvas.height = 320;
     const ctx = canvas.getContext('2d');
 
-    // Bloody grin drawn across the sky
+    // Blood-red moon
+    const cx = 256;
+    const cy = 128;
+    const r = 105;
+    const glow = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.9);
+    glow.addColorStop(0, 'rgba(200, 20, 10, 0.55)');
+    glow.addColorStop(1, 'rgba(120, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 512, 320);
+
+    const moon = ctx.createRadialGradient(cx - 30, cy - 30, r * 0.1, cx, cy, r);
+    moon.addColorStop(0, '#ff5a3a');
+    moon.addColorStop(0.55, '#c81a0e');
+    moon.addColorStop(1, '#5e0402');
+    ctx.fillStyle = moon;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark craters
+    ctx.fillStyle = 'rgba(70, 0, 0, 0.35)';
+    for (const [dx, dy, cr] of [[-40, -30, 18], [30, -45, 12], [45, 20, 16], [-20, 45, 10], [-55, 25, 9]]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy + dy, cr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Hollow eyes
+    ctx.fillStyle = '#120000';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + side * 42, cy - 18, 20, 11, side * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ff2a1a';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + side * 40, cy - 17, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bloody grin across the moon
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(255, 20, 10, 0.9)';
-    ctx.shadowBlur = 24;
-    ctx.strokeStyle = '#8a0a04';
-    ctx.lineWidth = 30;
+    ctx.shadowBlur = 22;
+    ctx.strokeStyle = '#3d0000';
+    ctx.lineWidth = 26;
     ctx.beginPath();
-    ctx.arc(256, 0, 190, Math.PI * 0.2, Math.PI * 0.8);
+    ctx.arc(cx, cy + 8, 78, Math.PI * 0.18, Math.PI * 0.82);
+    ctx.stroke();
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = '#e01508';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 10, 74, Math.PI * 0.22, Math.PI * 0.78);
     ctx.stroke();
 
-    ctx.shadowBlur = 10;
-    ctx.strokeStyle = '#c81a0e';
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.arc(256, 0, 186, Math.PI * 0.24, Math.PI * 0.76);
-    ctx.stroke();
-
-    // Dripping blood
-    ctx.shadowBlur = 4;
-    for (let i = 0; i < 11; i += 1) {
-      const x = 90 + i * 34 + (i % 3) * 4;
-      const len = 22 + ((i * 37) % 70);
-      ctx.fillStyle = i % 2 ? '#7a0602' : '#9c0b05';
+    // Teeth
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#e8dcc8';
+    for (let i = 0; i < 7; i += 1) {
+      const a = Math.PI * (0.28 + i * 0.073);
+      const x = cx + Math.cos(a) * 74;
+      const y = cy + 10 + Math.sin(a) * 74;
       ctx.beginPath();
-      ctx.ellipse(x, 128 + len * 0.5, 4 + (i % 3) * 2, len * 0.5, 0, 0, Math.PI * 2);
+      ctx.moveTo(x - 6, y - 8);
+      ctx.lineTo(x + 6, y - 8);
+      ctx.lineTo(x, y + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Dripping blood below the moon
+    for (let i = 0; i < 12; i += 1) {
+      const x = 110 + i * 26 + (i % 3) * 5;
+      const len = 26 + ((i * 41) % 86);
+      ctx.fillStyle = i % 2 ? '#6e0401' : '#9c0b05';
+      ctx.beginPath();
+      ctx.ellipse(x, cy + r + len * 0.3, 4 + (i % 3) * 2, len * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -317,7 +384,7 @@ export class Game {
       fog: false,
       side: THREE.DoubleSide,
     });
-    const smile = new THREE.Mesh(new THREE.PlaneGeometry(95, 47.5), material);
+    const smile = new THREE.Mesh(new THREE.PlaneGeometry(95, 59.4), material);
     smile.renderOrder = -5;
     this.scene.add(smile);
     this.horrorSmile = smile;

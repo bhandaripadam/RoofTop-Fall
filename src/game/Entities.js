@@ -697,6 +697,8 @@ export class WorldEntities {
     if (kind === 'monkey') {
       const fur = mk(0x6b4a2b);
       const face = mk(0xc99a6b);
+      const ropeMat = mk(0x4a3a22, { roughness: 1 });
+      const woodMat = mk(0x5b4226);
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), fur);
       body.scale.set(1, 1.15, 0.9);
       g.add(body);
@@ -711,15 +713,41 @@ export class WorldEntities {
         const ear = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), face);
         ear.position.set(side * 0.2, 0.46, 0);
         g.add(ear);
-        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.4, 4, 8), fur);
-        arm.position.set(side * 0.28, 0.05, 0);
-        arm.rotation.z = side * 0.5;
-        g.add(arm);
       }
       const tail = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 5, 12, Math.PI), fur);
       tail.position.set(0, -0.18, -0.2);
       tail.rotation.x = Math.PI / 2;
       g.add(tail);
+
+      // Swinging arms; the right hand holds the stick
+      const arms = [];
+      for (const side of [-1, 1]) {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.28, 0.2, 0);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.4, 4, 8), fur);
+        arm.position.y = -0.2;
+        shoulder.add(arm);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), face);
+        hand.position.y = -0.44;
+        shoulder.add(hand);
+        shoulder.rotation.z = side === 1 ? -0.6 : 0.5;
+        g.add(shoulder);
+        arms.push(shoulder);
+      }
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.0, 6), woodMat);
+      stick.position.set(0, -0.55, 0.22);
+      stick.rotation.x = 1.15;
+      stick.rotation.z = 0.35;
+      arms[1].add(stick);
+
+      // Rope hanging from a tree branch
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 7.6, 5), ropeMat);
+      rope.position.y = 4.4;
+      g.add(rope);
+      box(g, 1.5, 0.14, 0.14, 0, 8.2, 0, woodMat);
+
+      g.userData.arms = arms;
+      g.userData.stick = stick;
     } else {
       const sparrow = kind === 'sparrow';
       const bodyCol = sparrow ? 0x8a6a45 : 0x8f99a3;
@@ -816,13 +844,19 @@ export class WorldEntities {
   }
 
   buildBatMesh() {
-    // Small dark bat that swoops at the runner.
+    // Dark bat with furry body, fangs and scalloped membrane wings.
     const g = new THREE.Group();
     const fur = new THREE.MeshStandardMaterial({
-      color: 0x1a1218,
+      color: 0x241a1c,
+      roughness: 0.9,
+      emissive: 0x160809,
+      emissiveIntensity: 0.35,
+      userData: { disposable: true },
+    });
+    const membrane = new THREE.MeshStandardMaterial({
+      color: 0x2e1f22,
       roughness: 0.85,
-      emissive: 0x1a0a0a,
-      emissiveIntensity: 0.3,
+      side: THREE.DoubleSide,
       userData: { disposable: true },
     });
     const eyeMat = new THREE.MeshStandardMaterial({
@@ -831,32 +865,70 @@ export class WorldEntities {
       emissiveIntensity: 2.0,
       userData: { disposable: true },
     });
+    const fangMat = new THREE.MeshStandardMaterial({
+      color: 0xf2ece0,
+      roughness: 0.4,
+      userData: { disposable: true },
+    });
 
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), fur);
-    body.scale.set(0.8, 0.9, 1.3);
+    // Furry body + head
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), fur);
+    body.scale.set(0.85, 0.8, 1.5);
     g.add(body);
-    const headM = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), fur);
-    headM.position.set(0, 0.05, 0.2);
+    const headM = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), fur);
+    headM.position.set(0, 0.04, 0.24);
     g.add(headM);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), fur);
+    snout.position.set(0, 0.02, 0.33);
+    snout.scale.set(1, 0.7, 0.9);
+    g.add(snout);
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 4), fur);
-      ear.position.set(side * 0.06, 0.15, 0.2);
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 5), fur);
+      ear.position.set(side * 0.06, 0.15, 0.22);
+      ear.rotation.z = side * -0.25;
       g.add(ear);
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), eyeMat);
-      e.position.set(side * 0.045, 0.07, 0.3);
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 4), fangMat);
+      fang.position.set(side * 0.03, -0.04, 0.36);
+      fang.rotation.x = Math.PI;
+      g.add(fang);
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), eyeMat);
+      e.position.set(side * 0.045, 0.06, 0.33);
       g.add(e);
     }
 
+    // Scalloped membrane wings with finger bones
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(0.52, 0.18);
+    shape.lineTo(0.98, 0.06);
+    shape.lineTo(0.72, -0.04);
+    shape.lineTo(0.82, -0.2);
+    shape.lineTo(0.52, -0.1);
+    shape.lineTo(0.46, -0.26);
+    shape.lineTo(0.24, -0.12);
+    shape.lineTo(0.12, -0.2);
+    shape.lineTo(0, -0.06);
+    const wingGeo = new THREE.ShapeGeometry(shape);
     const wings = [];
-    const wingGeo = new THREE.BoxGeometry(0.6, 0.02, 0.34);
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(wingGeo, fur);
-      wing.position.set(side * 0.4, 0, 0);
-      wing.userData.side = side;
-      g.add(wing);
-      wings.push(wing);
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.1, 0.02, 0.02);
+      pivot.userData.side = side;
+      const wing = new THREE.Mesh(wingGeo, membrane);
+      wing.rotation.x = -Math.PI / 2;
+      if (side < 0) wing.scale.x = -1;
+      pivot.add(wing);
+      for (let i = 0; i < 3; i += 1) {
+        const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.5 + i * 0.1, 4), fur);
+        bone.position.set(side * (0.25 + i * 0.05), 0, 0.14 - i * 0.12);
+        bone.rotation.z = side * (Math.PI / 2 - 0.15 - i * 0.2);
+        pivot.add(bone);
+      }
+      g.add(pivot);
+      wings.push(pivot);
     }
     g.userData.wings = wings;
+    g.scale.setScalar(1.1);
     return g;
   }
 
@@ -1225,11 +1297,13 @@ export class WorldEntities {
     const lateral = lane * LANE_SPACING;
 
     const creature = this.buildCreatureMesh(creatureKind);
-    const baseY = creatureKind === 'monkey' ? 4.6 : 5.4;
-    this.placeOnTrack(creature, s, lateral, baseY);
+    const baseY = creatureKind === 'monkey' ? 4.4 : 4.8;
+    // The monkey hangs above the spot; birds wait farther ahead and fly in.
+    const startS = creatureKind === 'monkey' ? s : s + 32;
+    this.placeOnTrack(creature, startS, lateral, baseY);
     this.group.add(creature);
 
-    const marker = this.buildDropMarker(kind === 'poop' ? 0xffffff : 0xa8c46a);
+    const marker = this.buildDropMarker(0xff2a1a);
     this.placeOnTrack(marker, s, lateral, 0);
     marker.visible = false;
     this.group.add(marker);
@@ -1242,16 +1316,18 @@ export class WorldEntities {
       s,
       lane,
       lateral,
-      state: 'waiting',
+      creatureS: startS,
       baseY,
-      fallDur: 0.5,
+      state: 'waiting',
       timer: 0,
+      swoopT: 0,
+      fallDur: 0.45,
       drop: null,
       dropStartY: baseY,
       splat: null,
       hit: false,
-      flee: false,
       phase: Math.random() * Math.PI * 2,
+      heldStick: creature.userData.stick || null,
     });
   }
 
@@ -1781,7 +1857,7 @@ export class WorldEntities {
         this.bats.splice(i, 1);
         continue;
       }
-      b.s -= (9 + player.s / 100) * dt;
+      b.s -= Math.min(16 + player.s / 70, 30) * dt;
       this.placeOnTrack(b.mesh, b.s, b.lateral, 1.35);
       b.mesh.position.y = 1.35 + Math.sin(time * 3 + b.phase) * 0.25;
       const flap = Math.abs(Math.sin(time * 22 + b.phase));
@@ -1870,7 +1946,7 @@ export class WorldEntities {
         if (!c.hit && !player.dead) {
           if (Math.abs(ms - player.s) < 0.9 && Math.abs(lat - player.lateral) < 0.85) {
             c.hit = true;
-            callbacks.onStumble?.();
+            callbacks.onHit?.('crowd', c);
           }
         }
       }
@@ -2029,17 +2105,30 @@ export class WorldEntities {
         continue;
       }
 
-      // Creature animation: flapping wings / bobbing monkey
       const wings = d.creature.userData.wings || [];
-      if (!d.flee) {
-        d.creature.position.y = d.baseY + Math.sin(time * 2.4 + d.phase) * 0.18;
-      } else {
-        d.creature.position.y += dt * 6;
-        if (d.creature.position.y > d.baseY + 12) d.creature.visible = false;
-      }
       const flap = Math.sin(time * 18 + d.phase);
       for (let k = 0; k < wings.length; k += 1) {
-        wings[k].rotation.z = (k === 0 ? 1 : -1) * (0.35 + flap * 0.5);
+        const side = wings[k].userData.side ?? (k === 0 ? 1 : -1);
+        wings[k].rotation.z = side * (0.25 + flap * 0.6);
+      }
+
+      if (d.creatureKind === 'monkey') {
+        // Hanging from the rope, swinging gently
+        d.creature.position.y = d.baseY + Math.sin(time * 1.6 + d.phase) * 0.12;
+        d.creature.rotation.z = Math.sin(time * 1.2 + d.phase) * 0.1;
+        const arms = d.creature.userData.arms || [];
+        if (d.state === 'waiting' && arms[1]) {
+          arms[1].rotation.z = -0.6 + Math.sin(time * 2.5 + d.phase) * 0.2;
+        }
+      } else if (d.state === 'waiting') {
+        // Bird hovers ahead of the marked spot, flapping
+        d.creatureS = d.s + 32 + Math.sin(time * 1.3 + d.phase) * 1.5;
+        this.placeOnTrack(
+          d.creature,
+          d.creatureS,
+          d.lateral,
+          d.baseY + Math.sin(time * 2 + d.phase) * 0.15
+        );
       }
 
       if (d.state === 'waiting') {
@@ -2049,24 +2138,39 @@ export class WorldEntities {
           d.marker.userData.mat.opacity = dist < 28 ? 0.95 : 0.5;
         }
         if (dist > 2 && dist <= Math.max(10, speed * 0.9)) {
-          d.state = 'falling';
-          d.fallDur = clamp(dist / Math.max(8, speed), 0.3, 0.7);
+          d.state = 'swoop';
           d.timer = 0;
-          d.dropStartY = d.creature.position.y;
-          if (d.kind === 'poop') {
-            d.drop = new THREE.Mesh(
-              new THREE.SphereGeometry(0.16, 8, 6),
-              new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6, userData: { disposable: true } })
-            );
-          } else {
-            d.drop = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.05, 0.07, 0.9, 6),
-              new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9, userData: { disposable: true } })
-            );
-          }
-          this.group.add(d.drop);
+          d.swoopT = 0;
         }
-      } else if (d.state === 'falling') {
+      }
+
+      if (d.state === 'swoop') {
+        d.timer += dt;
+        if (d.creatureKind === 'monkey') {
+          // Wind up the throwing arm, then release the stick
+          const arms = d.creature.userData.arms || [];
+          const t = clamp(d.timer / 0.35, 0, 1);
+          if (arms[1]) arms[1].rotation.z = -0.6 - t * 2.2;
+          if (d.timer >= 0.35) this.startDrop(d);
+        } else {
+          // Dive in from the front to the marked spot
+          d.swoopT = Math.min(1, d.swoopT + dt / 0.45);
+          d.creatureS = d.s + 32 * (1 - d.swoopT);
+          this.placeOnTrack(d.creature, d.creatureS, d.lateral, d.baseY - d.swoopT * 0.8);
+          if (d.swoopT >= 1) this.startDrop(d);
+        }
+      } else if (d.creatureKind !== 'monkey' && d.state !== 'waiting') {
+        // The bird keeps flying past the runner
+        d.creatureS -= 22 * dt;
+        this.placeOnTrack(
+          d.creature,
+          d.creatureS,
+          d.lateral,
+          d.baseY + Math.sin(time * 3 + d.phase) * 0.25
+        );
+      }
+
+      if (d.state === 'falling') {
         d.timer += dt;
         const t = clamp(d.timer / d.fallDur, 0, 1);
         const y = d.dropStartY * (1 - t * t);
@@ -2075,7 +2179,6 @@ export class WorldEntities {
         if (t >= 1) {
           d.state = 'splat';
           d.timer = 0;
-          d.flee = true;
           this.placeOnTrack(d.drop, d.s, d.lateral, 0.04);
           d.splat = this.buildSplat(d.kind);
           this.placeOnTrack(d.splat, d.s, d.lateral, 0.03);
@@ -2096,17 +2199,37 @@ export class WorldEntities {
         }
       }
 
-      // The mess (falling or fresh on the ground) trips the runner
+      // Running under the red dotted area while the mess comes down is fatal
       const fresh = d.state === 'splat' && d.timer < 1.2;
       if (!d.hit && !player.dead && (d.state === 'falling' || fresh)) {
         const dz = Math.abs(d.s - player.s);
         const dx = Math.abs(d.lateral - player.lateral);
         if (dz < 1.3 && dx < 1.0) {
           d.hit = true;
-          callbacks.onStumble?.();
+          callbacks.onHit?.('drop', d);
         }
       }
     }
+  }
+
+  startDrop(d) {
+    if (d.state === 'falling' || d.state === 'splat') return;
+    d.state = 'falling';
+    d.timer = 0;
+    d.dropStartY = d.creature.position.y;
+    if (d.heldStick) d.heldStick.visible = false;
+    if (d.kind === 'poop') {
+      d.drop = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6, userData: { disposable: true } })
+      );
+    } else {
+      d.drop = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.07, 0.9, 6),
+        new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9, userData: { disposable: true } })
+      );
+    }
+    this.group.add(d.drop);
   }
 
   removeDropping(index) {

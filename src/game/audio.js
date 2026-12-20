@@ -150,11 +150,6 @@ export class SoundEngine {
     });
   }
 
-  playBatScreech() {
-    this.tone({ freq: 1800, endFreq: 420, type: 'sawtooth', dur: 0.28, gain: 0.07 });
-    this.noise({ dur: 0.2, gain: 0.05, filterFreq: 3000 });
-  }
-
   startHorror() {
     if (this.horrorNodes) return;
     if (!this.musicEnabled && !this.sfxEnabled) return;

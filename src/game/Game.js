@@ -481,7 +481,6 @@ export class Game {
     if (kind === 'bat') {
       // The bat does not kill: it curses the run with one minute of horror.
       if (entity?.mesh) entity.mesh.visible = false;
-      this.sound.playBatScreech();
       this.startHorror();
       return;
     }
@@ -521,6 +520,10 @@ export class Game {
         ? 'A tempo drives straight at you. Pick a clear lane early!'
         : kind === 'bike'
         ? 'A superbike is rushing at you. Jump over it or switch lanes!'
+        : kind === 'crowd'
+        ? 'Never touch the crowd on the road — go around them!'
+        : kind === 'drop'
+        ? 'Never run under the red dotted area when a bird or monkey is above!'
         : kind === 'jump'
         ? 'Press W / Up / Space to jump over street barriers, or switch lanes.'
         : kind === 'slide'
